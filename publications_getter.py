@@ -18,6 +18,7 @@ def getDownloadUrl(soup: BeautifulSoup):
 def downloadXML(download_url: str):
     script_dir = os.path.dirname(os.path.realpath('__file__'))
     file_path = os.path.join(script_dir, 'import/num_publications.xml')
+    os.makedirs(os.path.dirname(file_path), exist_ok=True)
     with requests.get(download_url, stream=True) as r:
         with open(file_path, 'wb') as f:
             shutil.copyfileobj(r.raw, f, length=16*1024*1024)
