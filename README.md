@@ -13,7 +13,17 @@ Requirements: python3 and pip
 
 ## Usage
 
-`python ./publications_getter.py`
+### Import
+
+Import the publications using `python ./publications_getter.py`
+
+### API
+
+1. Change to the app directory with `cd app`
+2. Start the development server with `fastapi dev main.py`
+3. Open http://localhost:8000 in your browser
+
+You can view the API documentation under http://localhost:8000/docs or http://localhost:8000/redoc
 
 ## Development
 
