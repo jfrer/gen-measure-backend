@@ -1,0 +1,164 @@
+import datetime
+from sqlmodel import JSON, Column, SQLModel, Field, Relationship
+
+class AuthorPublicationInstitutionLink(SQLModel, table=True):
+    author_publication_id: int | None = Field(default=None, foreign_key="publicationauthorlink.id", primary_key=True)
+    institution_id: int | None = Field(default=None, foreign_key="institution.id", primary_key=True)
+
+class PublicationAuthorLink(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    publication_id: int | None = Field(default=None, foreign_key="publication.id")
+    author_id: int | None = Field(default=None, foreign_key="author.id")
+    author_affiliations: list["Institution"] = Relationship(back_populates="author_publications_links", link_model=AuthorPublicationInstitutionLink)
+    author_affilations_raw: list[str] = Field(sa_column=Column(JSON))
+    author_position: str #possibly update to enum
+    author: "Author" = Relationship(back_populates="publication_links")
+    publication: "Publication" = Relationship(back_populates="author_links")
+
+class PublicationTopicLink(SQLModel, table=True):
+    publication_id: int | None = Field(default=None, foreign_key="publication.id", primary_key=True)
+    topic_id: int | None = Field(default=None, foreign_key="topic.id", primary_key=True)
+
+
+class PublicationBase(SQLModel):
+    openalex_id: str | None = Field(default=None, index=True, unique=True)
+    year: int | None = Field(default=None, index=True)
+    date: datetime.date | None = Field(default=None)
+    title: str = Field(index=True)
+    doi: str | None = Field(index=True, default=None)
+    type: str | None = Field(default=None)
+    citations_count: int | None = Field(default=None)
+    openalex_cited_by_api_url: str | None = Field(default=None)
+
+
+class Publication(PublicationBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    author_links: list["PublicationAuthorLink"] = Relationship(back_populates="publication")
+    source: "Source | None" = Relationship(back_populates="publications")
+    topics: list["Topic"] = Relationship(back_populates="publications", link_model=PublicationTopicLink)
+    grants: list["Grant"] = Relationship(back_populates="publications")
+
+class PublicationCreate(PublicationBase):
+    pass
+
+class PublicationCreateFull(PublicationCreate):
+    authors: list["PublicationAuthorLinkCreate"]
+    source: "SourceCreate | None"
+    topics: list["TopicCreate"]
+    grants: list["GrantCreateWithFunder"]
+
+class PublicationAuthorLinkCreate(SQLModel):
+    author: "AuthorCreate"
+    raw_affiliations: list[str]
+    author_position: str | None
+    institutions: list["InstitutionCreate"]
+
+class PublicationPublic(PublicationBase):
+    id: int
+
+class PublicationPublicFull(PublicationPublic):
+    authors: list["AuthorPublic"] = []
+    source: "SourcePublic | None" = None
+    topics: list["TopicPublic"] = []
+    grants: list["GrantPublic"] = []
+
+class AuthorBase(SQLModel):
+    display_name: str
+    orcid: str | None = Field(default=None, index=True, unique=True)
+    openalex_id: str | None = Field(default=None, index=True, unique=True)
+
+
+class Author(AuthorBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    publication_links: list["PublicationAuthorLink"] = Relationship(back_populates="author")
+
+class AuthorCreate(AuthorBase):
+    pass
+
+class AuthorPublic(AuthorBase):
+    id: int
+
+class AuthorPublicWithPublications(AuthorPublic):
+    publications: list["PublicationPublic"] = []
+
+class InstitutionBase(SQLModel):
+    openalex_id: str | None = Field(default=None, index=True, unique=True)
+    display_name: str
+
+class Institution(InstitutionBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    author_publications_links: list["PublicationAuthorLink"] = Relationship(back_populates="institutions", link_model=AuthorPublicationInstitutionLink)
+
+class InstitutionCreate(InstitutionBase):
+    pass
+
+class InstitutionPublic(InstitutionBase):
+    id: int
+
+class SourceBase(SQLModel):
+    openalex_id: str | None = Field(default=None, index=True, unique=True)
+    display_name: str
+    type: str | None = Field(default=None)
+    issn_l: str | None = Field(default=None, index=True)
+    impact_factor: float | None = Field(default=None)
+    h_index: int | None = Field(default=None)
+    i10_index: int | None = Field(default=None)
+
+class Source(SourceBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    publications: list["Publication"] = Relationship(back_populates="source")
+
+class SourceCreate(SourceBase):
+    pass
+
+class SourcePublic(SourceBase):
+    id: int
+
+class TopicBase(SQLModel):
+    openalex_id: str | None = Field(default=None, index=True, unique=True)
+    display_name: str
+    description: str
+
+class Topic(TopicBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    publications: list["Publication"] = Relationship(back_populates="topics", link_model=PublicationTopicLink)
+
+class TopicCreate(TopicBase):
+    pass
+
+class TopicPublic(TopicBase):
+    id: int
+
+
+class FunderBase(SQLModel):
+    openalex_id: str | None = Field(default=None, unique=True)
+    doi: str | None = Field(default=None, unique=True)
+    display_name: str
+
+class Funder(FunderBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    
+    grants: list["Grant"] = Relationship(back_populates="funder")
+
+class FunderCreate(FunderBase):
+    pass
+
+class GrantBase(SQLModel):
+    award_id: str | None
+
+class Grant(GrantBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    funder: "Funder" = Relationship(back_populates="grants")
+    publication: "Publication" = Relationship(back_populates="grants")
+
+class GrantCreateWithFunder(GrantBase):
+    funder: "FunderCreate"
+
+class GrantPublic(GrantBase):
+    id: int
