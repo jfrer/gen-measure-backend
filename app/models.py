@@ -25,19 +25,20 @@ class PublicationBase(SQLModel):
     year: int | None = Field(default=None, index=True)
     date: datetime.date | None = Field(default=None)
     title: str = Field(index=True)
-    doi: str | None = Field(index=True, default=None)
+    doi: str | None = Field(index=True, default=None, unique=True)
     type: str | None = Field(default=None)
     citations_count: int | None = Field(default=None)
     openalex_cited_by_api_url: str | None = Field(default=None)
+    source_id: int | None = Field(default=None, foreign_key="source.id")
 
 
 class Publication(PublicationBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     author_links: list["PublicationAuthorLink"] = Relationship(back_populates="publication")
-    source: "Source | None" = Relationship(back_populates="publications")
+    source: "Source" = Relationship(back_populates="publications")
     topics: list["Topic"] = Relationship(back_populates="publications", link_model=PublicationTopicLink)
-    grants: list["Grant"] = Relationship(back_populates="publications")
+    grants: list["Grant"] = Relationship(back_populates="publication")
 
 class PublicationCreate(PublicationBase):
     pass
@@ -51,7 +52,7 @@ class PublicationCreateFull(PublicationCreate):
 class PublicationAuthorLinkCreate(SQLModel):
     author: "AuthorCreate"
     raw_affiliations: list[str]
-    author_position: str | None
+    author_position: str
     institutions: list["InstitutionCreate"]
 
 class PublicationPublic(PublicationBase):
@@ -83,6 +84,9 @@ class AuthorPublic(AuthorBase):
 class AuthorPublicWithPublications(AuthorPublic):
     publications: list["PublicationPublic"] = []
 
+class AuthorPublicWithPublicationLinks(AuthorPublic):
+    publication_links: list["PublicationAuthorLink"] = []
+
 class InstitutionBase(SQLModel):
     openalex_id: str | None = Field(default=None, index=True, unique=True)
     display_name: str
@@ -90,7 +94,7 @@ class InstitutionBase(SQLModel):
 class Institution(InstitutionBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
-    author_publications_links: list["PublicationAuthorLink"] = Relationship(back_populates="institutions", link_model=AuthorPublicationInstitutionLink)
+    author_publications_links: list["PublicationAuthorLink"] = Relationship(back_populates="author_affiliations", link_model=AuthorPublicationInstitutionLink)
 
 class InstitutionCreate(InstitutionBase):
     pass
@@ -102,7 +106,7 @@ class SourceBase(SQLModel):
     openalex_id: str | None = Field(default=None, index=True, unique=True)
     display_name: str
     type: str | None = Field(default=None)
-    issn_l: str | None = Field(default=None, index=True)
+    issn_l: str | None = Field(default=None, index=True, unique=True)
     impact_factor: float | None = Field(default=None)
     h_index: int | None = Field(default=None)
     i10_index: int | None = Field(default=None)
@@ -150,6 +154,8 @@ class FunderCreate(FunderBase):
 
 class GrantBase(SQLModel):
     award_id: str | None
+    funder_id: int | None = Field(default=None, foreign_key='funder.id')
+    publication_id: int | None = Field(default=None, foreign_key='publication.id')
 
 class Grant(GrantBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
