@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, and_, col, select, func
 import logging
-import timeit
+import time
 
 from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Topic, TopicPublicWithCount
 from app.services.helper import get_publication_year_where_clause
@@ -28,8 +28,7 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
-logger = logging.getLogger("uvicorn.error")
-logger.setLevel(logging.DEBUG)
+logger = logging.getLogger(__name__)
     
 @app.get("/")
 async def ping():
@@ -240,12 +239,21 @@ async def get_network_analysis_statistics(
         max_year: int | None = Query(default=None),
         include_missing_year: bool = Query(default=True)
     ):
-    
+    start_time = time.time()
     where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    clause_time = time.time()
     db_publications = session.exec(select(Publication).where(where_stmt)).all()
+    db_time = time.time()
     graph = get_graph(list(db_publications), label_nodes=False)
+    graph_time = time.time()
     #density, average clustering, overall clustering, diameter
-    return get_network_stats(graph)
+    stats = get_network_stats(graph)
+    stats_time = time.time()
+    logger.error(f"Clause: {clause_time - start_time}")
+    logger.error(f"DB: {db_time - clause_time}")
+    logger.error(f"Graph: {graph_time - db_time}")
+    logger.error(f"Stats: {stats_time - graph_time}")
+    return stats
 
 @app.get('/network-analysis/graph', response_class=JSONResponse)
 async def get_network_analysis_graph(
@@ -255,11 +263,20 @@ async def get_network_analysis_graph(
         max_year: int | None = Query(default=None),
         include_missing_year: bool = Query(default=True),
     ):
-    
+    start_time = time.time()
     where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    clause_time = time.time()
     db_publications = session.exec(select(Publication).where(where_stmt)).all()
+    db_time = time.time()
     graph = get_graph(list(db_publications))
-    return get_cytoscape_json(graph)
+    graph_time = time.time()
+    json = get_cytoscape_json(graph)
+    json_time = time.time()
+    logger.error(f"Clause: {clause_time - start_time}")
+    logger.error(f"DB: {db_time - clause_time}")
+    logger.error(f"Graph: {graph_time - db_time}")
+    logger.error(f"JSON: {json_time - graph_time}")
+    return json
 
 @app.get("/topics/counts", response_model=list[TopicPublicWithCount])
 async def get_topics_publication_counts(*, session: Session = Depends(get_db_session)):
@@ -271,7 +288,6 @@ async def get_topics_publication_counts(*, session: Session = Depends(get_db_ses
         .order_by(func.count(col(PublicationTopicLink.publication_id)).desc())
     )
     results = session.exec(stmt).all()
-    
     return [
         TopicPublicWithCount(
             id = topic.id if topic.id else -1, #to satisfy typechecking, id is always not none
