@@ -1,9 +1,14 @@
 from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.concurrency import asynccontextmanager
-from sqlmodel import Session, select, func
+from fastapi.responses import JSONResponse
+from sqlmodel import Session, col, select, func
+import logging
+import timeit
 
-from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, AuthorPublicWithPublications, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, Source, Topic
+from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Topic, TopicPublicWithCount
+from app.services.helper import get_publication_year_where_clause
+from app.services.network_analysis import get_cytoscape_json, get_graph, get_network_stats
 from .database import create_db_and_tables, get_db_session
 
 
@@ -13,6 +18,8 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(lifespan=lifespan)
+logger = logging.getLogger("uvicorn.error")
+logger.setLevel(logging.DEBUG)
     
 @app.get("/")
 async def ping():
@@ -36,8 +43,8 @@ async def get_author_by_openalex_id(openalex_id: str, session: Session = Depends
 async def get_authors(
     *, 
     session: Session = Depends(get_db_session), 
-    offset: int = 0, 
-    limit: int = Query(default=100, le=100),
+    offset: int = Query(default=0, ge=0), 
+    limit: int = Query(default=100, ge=1, le=100),
     sort_by: Literal["id", "display_name", "ocrid", "openalex_id", "last_name"] = Query(default="id"),
     sort_order: Literal["asc", "desc"] = Query(default="asc")
 ):
@@ -59,11 +66,44 @@ async def get_authors(
     return authors
 
 @app.get("/publications", response_model=list[PublicationPublic])
-async def get_publications(*, session: Session = Depends(get_db_session), offset: int = 0, limit: int = Query(default=100, le=100)):
-    publications = session.exec(select(Publication).offset(offset).limit(limit)).all()
+async def get_publications(
+        *, 
+        session: Session = Depends(get_db_session), 
+        offset: int = 0, 
+        limit: int = Query(default=100, le=100),
+        min_year: int | None = Query(default=None),
+        max_year: int | None = Query(default=None),
+        include_missing_year: bool = Query(default=True)
+    ):
+    where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    publications = session.exec(select(Publication).where(where_stmt).offset(offset).limit(limit)).all()
     return publications
 
-@app.get("/publication/{id}", response_model=PublicationPublic)
+@app.get("/publications/count")
+async def get_publications_count(*, session: Session = Depends(get_db_session), year: int | None = Query(default=None)):
+    if year:
+        stmt = select(func.count(col(Publication.id))).where(Publication.year == year)
+    else:
+        stmt = select(func.count(col(Publication.id)))
+    count = session.exec(stmt).one()
+    return {
+        "count": count
+    }
+
+@app.get("/publications/citations")
+async def get_publications_citations_count(*, session: Session = Depends(get_db_session)):
+    stmt = select(Publication.citations_count).where(Publication.citations_count != None)
+    result = session.exec(stmt).all()
+    total = sum(list(result)) if result else 0 #type: ignore
+    num_publications = len(list(result)) if result else 0
+    
+    return {
+        "citations_total": total,
+        "num_publications_with_citations": num_publications,
+        "citations_average": total / num_publications if num_publications > 0 else 0
+    }
+
+@app.get("/publication/{id}", response_model=PublicationPublicFull)
 async def get_publication(id: int, session: Session = Depends(get_db_session)):
     db_publication = session.get(Publication, id)
     if not db_publication:
@@ -98,6 +138,12 @@ async def create_publication(*, session: Session = Depends(get_db_session), publ
         if not db_author and author.orcid:
             stmt = select(Author).where(Author.orcid == author.orcid)
             db_author = session.exec(stmt).first()
+        if not db_author and not author.openalex_id and not author.orcid:
+            stmt = select(Author).where(Author.display_name == author.display_name)
+            db_author = session.exec(stmt).first()
+            #only use db_author if also without ids
+            if db_author and (db_author.openalex_id or db_author.orcid):
+                db_author = None
         if not db_author:
             db_author = Author.model_validate(author)
             session.add(db_author)
@@ -175,3 +221,43 @@ async def create_publication(*, session: Session = Depends(get_db_session), publ
     session.commit()
     session.refresh(db_publication)
     return db_publication
+
+@app.get('/network-analysis/stats', response_class=JSONResponse)
+async def get_network_analysis_statistics(
+        *, 
+        session: Session = Depends(get_db_session), 
+        min_year: int | None = Query(default=None),
+        max_year: int | None = Query(default=None),
+        include_missing_year: bool = Query(default=True)
+    ):
+    
+    where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    db_publications = session.exec(select(Publication).where(where_stmt)).all()
+    graph = get_graph(list(db_publications), label_nodes=False)
+    #density, average clustering, overall clustering, diameter
+    return get_network_stats(graph)
+
+@app.get('/network-analysis/network', response_class=JSONResponse)
+async def get_network_analysis_network(
+        *, 
+        session: Session = Depends(get_db_session),
+        min_year: int | None = Query(default=None),
+        max_year: int | None = Query(default=None),
+        include_missing_year: bool = Query(default=True),
+    ):
+    
+    where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    db_publications = session.exec(select(Publication).where(where_stmt)).all()
+    graph = get_graph(list(db_publications))
+    return get_cytoscape_json(graph)
+
+@app.get("/topics/counts", response_model=list[TopicPublicWithCount])
+async def get_topics_publication_counts(*, session: Session = Depends(get_db_session)):
+    stmt = (
+        select(Topic, func.count(col(PublicationTopicLink.publication_id)).label("publication_count"))
+        .join(PublicationTopicLink, onclause=PublicationTopicLink.topic_id == Topic.id, isouter=True)
+        .group_by(col(Topic.id))
+        .order_by(func.count(col(PublicationTopicLink.publication_id)).desc())
+    )
+    results = session.exec(stmt).all()
+    return results

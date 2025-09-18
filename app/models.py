@@ -5,15 +5,23 @@ class AuthorPublicationInstitutionLink(SQLModel, table=True):
     author_publication_id: int | None = Field(default=None, foreign_key="publicationauthorlink.id", primary_key=True)
     institution_id: int | None = Field(default=None, foreign_key="institution.id", primary_key=True)
 
-class PublicationAuthorLink(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
+class PublicationAuthorLinkBase(SQLModel):
     publication_id: int | None = Field(default=None, foreign_key="publication.id")
     author_id: int | None = Field(default=None, foreign_key="author.id")
-    author_affiliations: list["Institution"] = Relationship(back_populates="author_publications_links", link_model=AuthorPublicationInstitutionLink)
     author_affilations_raw: list[str] = Field(sa_column=Column(JSON))
     author_position: str #possibly update to enum
+
+class PublicationAuthorLink(PublicationAuthorLinkBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    author_affiliations: list["Institution"] = Relationship(back_populates="author_publications_links", link_model=AuthorPublicationInstitutionLink)
     author: "Author" = Relationship(back_populates="publication_links")
     publication: "Publication" = Relationship(back_populates="author_links")
+
+class PublicationAuthorLinkPublic(PublicationAuthorLinkBase):
+    id: int
+
+class PublicationAuthorLinkPublicWithAuthor(PublicationAuthorLinkPublic):
+    author: "Author"
 
 class PublicationTopicLink(SQLModel, table=True):
     publication_id: int | None = Field(default=None, foreign_key="publication.id", primary_key=True)
@@ -59,7 +67,7 @@ class PublicationPublic(PublicationBase):
     id: int
 
 class PublicationPublicFull(PublicationPublic):
-    authors: list["AuthorPublic"] = []
+    author_links: list["PublicationAuthorLinkPublicWithAuthor"] = []
     source: "SourcePublic | None" = None
     topics: list["TopicPublic"] = []
     grants: list["GrantPublic"] = []
@@ -137,6 +145,9 @@ class TopicCreate(TopicBase):
 
 class TopicPublic(TopicBase):
     id: int
+
+class TopicPublicWithCount(TopicPublic):
+    publication_count: int
 
 
 class FunderBase(SQLModel):

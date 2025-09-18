@@ -1,0 +1,39 @@
+import itertools
+from collections import defaultdict
+import networkx as nx
+
+from app.models import Publication
+
+def get_graph(publications: list[Publication], label_nodes=True):
+    G = nx.Graph()
+    edge_weights = defaultdict(int)
+    for publication in publications:
+        authors = [link.author for link in publication.author_links]
+        if label_nodes:
+            for author in authors:
+                if str(author.id) not in G:
+                    G.add_node(
+                        str(author.id),
+                        label=author.display_name,
+                        orcid=author.orcid,
+                        openalex_id=author.openalex_id
+                    )
+        for author_1, author_2 in itertools.combinations(authors, 2):
+            edge_weights[(author_1.id, author_2.id)] +=1
+            
+    for (author_1_id, author_2_id), weight in edge_weights.items():
+        G.add_edge(str(author_1_id), str(author_2_id), weight=weight)
+    return G
+
+def get_cytoscape_json(G: nx.Graph):
+    return nx.cytoscape_data(G)
+
+def get_network_stats(G: nx.Graph):
+    num_nodes = G.number_of_nodes()
+    largest_connected_subgraph = G.subgraph(max(nx.connected_components(G), key=len)) if (num_nodes > 1) else None
+    return {
+        "density": nx.density(G) if num_nodes > 0 else 0,
+        "avg_clustering": nx.average_clustering(G, weight="weight") if num_nodes > 0 else 0,
+        "transitivity": nx.transitivity(G) if num_nodes > 0 else 0,
+        "diameter": nx.diameter(largest_connected_subgraph) if largest_connected_subgraph else 0,
+    }
