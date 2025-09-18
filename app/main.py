@@ -3,7 +3,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.concurrency import asynccontextmanager
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from sqlmodel import Session, col, select, func
+from sqlmodel import Session, and_, col, select, func
 import logging
 import timeit
 
@@ -247,8 +247,8 @@ async def get_network_analysis_statistics(
     #density, average clustering, overall clustering, diameter
     return get_network_stats(graph)
 
-@app.get('/network-analysis/network', response_class=JSONResponse)
-async def get_network_analysis_network(
+@app.get('/network-analysis/graph', response_class=JSONResponse)
+async def get_network_analysis_graph(
         *, 
         session: Session = Depends(get_db_session),
         min_year: int | None = Query(default=None),
@@ -265,9 +265,19 @@ async def get_network_analysis_network(
 async def get_topics_publication_counts(*, session: Session = Depends(get_db_session)):
     stmt = (
         select(Topic, func.count(col(PublicationTopicLink.publication_id)).label("publication_count"))
-        .join(PublicationTopicLink, onclause=PublicationTopicLink.topic_id == Topic.id, isouter=True)
+        .select_from(Topic)
+        .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
         .group_by(col(Topic.id))
         .order_by(func.count(col(PublicationTopicLink.publication_id)).desc())
     )
     results = session.exec(stmt).all()
-    return results
+    
+    return [
+        TopicPublicWithCount(
+            id = topic.id if topic.id else -1, #to satisfy typechecking, id is always not none
+            display_name = topic.display_name,
+            description = topic.description,
+            openalex_id = topic.openalex_id,
+            publication_count = count
+        ) for topic, count in results
+    ]
