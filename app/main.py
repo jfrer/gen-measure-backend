@@ -7,7 +7,7 @@ from sqlmodel import Session, and_, col, select, func
 import logging
 import time
 
-from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Topic, TopicPublicWithCount
+from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicPublicWithCount
 from app.services.helper import get_publication_year_where_clause
 from app.services.network_analysis import get_cytoscape_json, get_graph, get_network_stats
 from .database import create_db_and_tables, get_db_session
@@ -194,16 +194,49 @@ async def create_publication(*, session: Session = Depends(get_db_session), publ
             session.add(db_source)
             session.flush()
         db_publication.source = db_source
-
+    #TODO: refactor, add helper method for hierarchy
     for topic in publication.topics:
         db_topic = None
         if topic.openalex_id:
             stmt = select(Topic).where(Topic.openalex_id == topic.openalex_id)
             db_topic = session.exec(stmt).first()
         if not db_topic:
-            db_topic = Topic.model_validate(topic)
+            db_topic = Topic.model_validate(topic.model_dump())
             session.add(db_topic)
             session.flush()
+        if topic.subfield:
+            db_subfield = None
+            subfield = topic.subfield
+            if subfield.openalex_id:
+                stmt = select(Subfield).where(Subfield.openalex_id == subfield.openalex_id)
+                db_subfield = session.exec(stmt).first()
+            if not db_subfield:
+                db_subfield = Subfield.model_validate(subfield.model_dump())
+                session.add(db_subfield)
+                session.flush()
+            db_topic.subfield = db_subfield
+            if subfield.topicfield:
+                db_topicfield = None
+                topicfield = subfield.topicfield
+                if topicfield.openalex_id:
+                    stmt = select(TopicField).where(TopicField.openalex_id == topicfield.openalex_id)
+                    db_topicfield = session.exec(stmt).first()
+                if not db_topicfield:
+                    db_topicfield = TopicField.model_validate(topicfield.model_dump())
+                    session.add(db_topicfield)
+                    session.flush()
+                db_subfield.topicfield = db_topicfield
+                if topicfield.domain:
+                    db_domain = None
+                    domain = topicfield.domain
+                    if domain.openalex_id:
+                        stmt = select(Domain).where(Domain.openalex_id == domain.openalex_id)
+                        db_domain = session.exec(stmt).first()
+                    if not db_domain:
+                        db_domain = Domain.model_validate(domain.model_dump())
+                        session.add(db_domain)
+                        session.flush()
+                    db_topicfield.domain = db_domain
         db_publication.topics.append(db_topic)
 
     for grant in publication.grants:
@@ -294,6 +327,30 @@ async def get_topics_publication_counts(*, session: Session = Depends(get_db_ses
             display_name = topic.display_name,
             description = topic.description,
             openalex_id = topic.openalex_id,
+            subfield_id = topic.subfield_id,
             publication_count = count
         ) for topic, count in results
     ]
+
+@app.get("/subfields/counts", response_model=list[SubfieldPublicWithCount])
+async def get_subfields_publication_counts(*, session: Session = Depends(get_db_session)):
+    stmt = (
+        select(Subfield, func.count(col(PublicationTopicLink.publication_id)).label("publication_count"))
+        .select_from(Subfield)
+        .outerjoin(Topic, and_(Topic.subfield_id == Subfield.id))
+        .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
+        .group_by(col(Subfield.id))
+        .order_by(func.count(col(PublicationTopicLink.publication_id)).desc())
+    )
+    results = session.exec(stmt).all()
+    return [
+        SubfieldPublicWithCount(
+            id = subfield.id if subfield.id else -1, #to satisfy typechecking, id is always not none
+            display_name = subfield.display_name,
+            description = subfield.description,
+            openalex_id = subfield.openalex_id,
+            topicfield_id = subfield.topicfield_id,
+            publication_count = count
+        ) for subfield, count in results
+    ]
+

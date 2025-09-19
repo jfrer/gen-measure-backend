@@ -54,7 +54,7 @@ class PublicationCreate(PublicationBase):
 class PublicationCreateFull(PublicationCreate):
     authors: list["PublicationAuthorLinkCreate"]
     source: "SourceCreate | None"
-    topics: list["TopicCreate"]
+    topics: list["TopicCreateFullHierarchy"]
     grants: list["GrantCreateWithFunder"]
 
 class PublicationAuthorLinkCreate(SQLModel):
@@ -130,18 +130,26 @@ class SourceCreate(SourceBase):
 class SourcePublic(SourceBase):
     id: int
 
-class TopicBase(SQLModel):
+class TopicBaseInterface(SQLModel):
     openalex_id: str | None = Field(default=None, index=True, unique=True)
     display_name: str
     description: str
 
+class TopicBase(TopicBaseInterface):
+    subfield_id: int | None = Field(default=None, foreign_key="subfield.id")
+
 class Topic(TopicBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
+    subfield: "Subfield" = Relationship(back_populates="topics")
     publications: list["Publication"] = Relationship(back_populates="topics", link_model=PublicationTopicLink)
+
 
 class TopicCreate(TopicBase):
     pass
+
+class TopicCreateFullHierarchy(TopicCreate):
+    subfield: "SubfieldCreateFullHierarchy | None"
 
 class TopicPublic(TopicBase):
     id: int
@@ -149,6 +157,53 @@ class TopicPublic(TopicBase):
 class TopicPublicWithCount(TopicPublic):
     publication_count: int
 
+class SubfieldBase(TopicBaseInterface):
+    topicfield_id: int | None = Field(default=None, foreign_key="topicfield.id")
+
+class Subfield(SubfieldBase, table=True):
+    id: int | None = Field(default=None, primary_key=True) 
+    
+    topics: list["Topic"] = Relationship(back_populates="subfield")
+    topicfield: "TopicField" = Relationship(back_populates="subfields") 
+    
+class SubfieldCreate(SubfieldBase):
+    pass
+
+class SubfieldCreateFullHierarchy(SubfieldCreate):
+    topicfield: "TopicFieldCreateFullHierarchy | None"
+
+class SubfieldPublic(SubfieldBase):
+    id: int
+
+class SubfieldPublicWithCount(SubfieldPublic):
+    publication_count: int
+
+#cant name the model field, as field is a function
+class TopicFieldBase(TopicBaseInterface):
+    domain_id: int | None = Field(default=None, foreign_key="domain.id")
+
+class TopicField(TopicFieldBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    subfields: list["Subfield"] = Relationship(back_populates="topicfield")
+    domain: "Domain" = Relationship(back_populates="topicfields")
+
+class TopicFieldCreate(TopicFieldBase):
+    pass
+
+class TopicFieldCreateFullHierarchy(TopicFieldCreate):
+    domain: "DomainCreate | None"
+
+class DomainBase(TopicBaseInterface):
+    pass
+
+class Domain(DomainBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    topicfields: list["TopicField"] = Relationship(back_populates="domain")
+
+class DomainCreate(DomainBase):
+    pass
 
 class FunderBase(SQLModel):
     openalex_id: str | None = Field(default=None, unique=True)
