@@ -194,6 +194,12 @@ class TopicFieldCreate(TopicFieldBase):
 class TopicFieldCreateFullHierarchy(TopicFieldCreate):
     domain: "DomainCreate | None"
 
+class TopicFieldPublic(TopicFieldBase):
+    id: int
+
+class TopicFieldPublicWithCount(TopicFieldPublic):
+    publication_count: int
+
 class DomainBase(TopicBaseInterface):
     pass
 
@@ -204,6 +210,12 @@ class Domain(DomainBase, table=True):
 
 class DomainCreate(DomainBase):
     pass
+
+class DomainPublic(DomainBase):
+    id: int
+
+class DomainPublicWithCount(DomainPublic):
+    publication_count: int
 
 class FunderBase(SQLModel):
     openalex_id: str | None = Field(default=None, unique=True)

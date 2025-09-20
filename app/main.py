@@ -7,7 +7,7 @@ from sqlmodel import Session, and_, col, select, func
 import logging
 import time
 
-from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicPublicWithCount
+from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
 from app.services.helper import get_publication_year_where_clause
 from app.services.network_analysis import get_cytoscape_json, get_graph, get_network_stats
 from .database import create_db_and_tables, get_db_session
@@ -76,14 +76,14 @@ async def get_authors(
 
 @app.get("/publications", response_model=list[PublicationPublic])
 async def get_publications(
-        *, 
-        session: Session = Depends(get_db_session), 
-        offset: int = 0, 
-        limit: int = Query(default=100, le=100),
-        min_year: int | None = Query(default=None),
-        max_year: int | None = Query(default=None),
-        include_missing_year: bool = Query(default=True)
-    ):
+    *, 
+    session: Session = Depends(get_db_session), 
+    offset: int = 0, 
+    limit: int = Query(default=100, le=100),
+    min_year: int | None = Query(default=None),
+    max_year: int | None = Query(default=None),
+    include_missing_year: bool = Query(default=True)
+):
     where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
     publications = session.exec(select(Publication).where(where_stmt).offset(offset).limit(limit)).all()
     return publications
@@ -266,12 +266,12 @@ async def create_publication(*, session: Session = Depends(get_db_session), publ
 
 @app.get('/network-analysis/stats', response_class=JSONResponse)
 async def get_network_analysis_statistics(
-        *, 
-        session: Session = Depends(get_db_session), 
-        min_year: int | None = Query(default=None),
-        max_year: int | None = Query(default=None),
-        include_missing_year: bool = Query(default=True)
-    ):
+    *, 
+    session: Session = Depends(get_db_session), 
+    min_year: int | None = Query(default=None),
+    max_year: int | None = Query(default=None),
+    include_missing_year: bool = Query(default=True)
+):
     start_time = time.time()
     where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
     clause_time = time.time()
@@ -290,12 +290,12 @@ async def get_network_analysis_statistics(
 
 @app.get('/network-analysis/graph', response_class=JSONResponse)
 async def get_network_analysis_graph(
-        *, 
-        session: Session = Depends(get_db_session),
-        min_year: int | None = Query(default=None),
-        max_year: int | None = Query(default=None),
-        include_missing_year: bool = Query(default=True),
-    ):
+    *, 
+    session: Session = Depends(get_db_session),
+    min_year: int | None = Query(default=None),
+    max_year: int | None = Query(default=None),
+    include_missing_year: bool = Query(default=True),
+):
     start_time = time.time()
     where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
     clause_time = time.time()
@@ -312,45 +312,147 @@ async def get_network_analysis_graph(
     return json
 
 @app.get("/topics/counts", response_model=list[TopicPublicWithCount])
-async def get_topics_publication_counts(*, session: Session = Depends(get_db_session)):
+async def get_topics_publication_counts(
+    *, 
+    session: Session = Depends(get_db_session),
+    subfield_id: int | None = Query(default=None),
+    min_year: int | None = Query(default=None),
+    max_year: int | None = Query(default=None),
+    include_missing_year: bool = Query(default=True),
+):
     stmt = (
-        select(Topic, func.count(col(PublicationTopicLink.publication_id)).label("publication_count"))
+        select(Topic, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
         .select_from(Topic)
         .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
-        .group_by(col(Topic.id))
-        .order_by(func.count(col(PublicationTopicLink.publication_id)).desc())
     )
+
+    if min_year is not None or max_year is not None or not include_missing_year:
+        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+        stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
+
+    if subfield_id:
+        stmt = stmt.where(Topic.subfield_id == subfield_id)
+
+    stmt = (
+        stmt
+        .group_by(col(Topic.id))
+        .order_by(func.count(func.distinct(col(PublicationTopicLink.publication_id))).desc())
+    )
+
     results = session.exec(stmt).all()
     return [
         TopicPublicWithCount(
-            id = topic.id if topic.id else -1, #to satisfy typechecking, id is always not none
-            display_name = topic.display_name,
-            description = topic.description,
-            openalex_id = topic.openalex_id,
-            subfield_id = topic.subfield_id,
+            **topic.model_dump(),
             publication_count = count
         ) for topic, count in results
     ]
 
 @app.get("/subfields/counts", response_model=list[SubfieldPublicWithCount])
-async def get_subfields_publication_counts(*, session: Session = Depends(get_db_session)):
+async def get_subfields_publication_counts(
+    *, 
+    session: Session = Depends(get_db_session),
+    field_id: int | None = Query(default=None),
+    min_year: int | None = Query(default=None),
+    max_year: int | None = Query(default=None),
+    include_missing_year: bool = Query(default=True),
+):
     stmt = (
-        select(Subfield, func.count(col(PublicationTopicLink.publication_id)).label("publication_count"))
+        select(Subfield, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
         .select_from(Subfield)
         .outerjoin(Topic, and_(Topic.subfield_id == Subfield.id))
         .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
+    )
+
+    if min_year is not None or max_year is not None or not include_missing_year:
+        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+        stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
+
+    if field_id:
+        stmt = stmt.where(Subfield.topicfield_id == field_id)
+
+    stmt = (
+        stmt        
         .group_by(col(Subfield.id))
-        .order_by(func.count(col(PublicationTopicLink.publication_id)).desc())
+        .order_by(func.count(func.distinct(col(PublicationTopicLink.publication_id))).desc())
     )
     results = session.exec(stmt).all()
     return [
         SubfieldPublicWithCount(
-            id = subfield.id if subfield.id else -1, #to satisfy typechecking, id is always not none
-            display_name = subfield.display_name,
-            description = subfield.description,
-            openalex_id = subfield.openalex_id,
-            topicfield_id = subfield.topicfield_id,
+            **subfield.model_dump(),
             publication_count = count
         ) for subfield, count in results
     ]
 
+@app.get("/fields/counts", response_model=list[TopicFieldPublicWithCount])
+async def get_fields_publication_counts(
+    *, 
+    session: Session = Depends(get_db_session),
+    domain_id: int | None = Query(default=None),
+    min_year: int | None = Query(default=None),
+    max_year: int | None = Query(default=None),
+    include_missing_year: bool = Query(default=True),
+):
+    stmt = (
+        select(TopicField, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
+        .select_from(TopicField)
+        .outerjoin(Subfield, and_(Subfield.topicfield_id == TopicField.id))
+        .outerjoin(Topic, and_(Topic.subfield_id == Subfield.id))
+        .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
+
+    )
+
+    if min_year is not None or max_year is not None or not include_missing_year:
+        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+        stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
+    
+    if domain_id:
+        stmt = stmt.where(TopicField.domain_id == domain_id)
+
+    stmt = (
+        stmt
+        .group_by(col(TopicField.id))
+        .order_by(func.count(func.distinct(col(PublicationTopicLink.publication_id))).desc())
+    )
+
+    results = session.exec(stmt).all()
+    return [
+        TopicFieldPublicWithCount(
+            **topicfield.model_dump(),
+            publication_count = count
+        ) for topicfield, count in results
+    ]
+
+@app.get("/domains/counts", response_model=list[DomainPublicWithCount])
+async def get_domains_publication_counts(
+    *, 
+    session: Session = Depends(get_db_session),
+    min_year: int | None = Query(default=None),
+    max_year: int | None = Query(default=None),
+    include_missing_year: bool = Query(default=True),
+):
+    stmt = (
+        select(Domain, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
+        .select_from(Domain)
+        .outerjoin(TopicField, and_(TopicField.domain_id == Domain.id))
+        .outerjoin(Subfield, and_(Subfield.topicfield_id == TopicField.id))
+        .outerjoin(Topic, and_(Topic.subfield_id == Subfield.id))
+        .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
+    )
+
+    if min_year is not None or max_year is not None or not include_missing_year:
+        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+        stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
+
+    stmt = (
+        stmt
+        .group_by(col(Domain.id))
+        .order_by(func.count(func.distinct(col(PublicationTopicLink.publication_id))).desc())
+    )
+
+    results = session.exec(stmt).all()
+    return [
+        DomainPublicWithCount(
+            **domain.model_dump(),
+            publication_count = count 
+        ) for domain, count in results
+    ]
