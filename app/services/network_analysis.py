@@ -48,7 +48,7 @@ def get_network_stats(G: nx.Graph):
     density = nx.density(G) if num_nodes > 0 else 0
     avg_clustering = nx.approximation.average_clustering(G, trials=100) if num_nodes > 0 else 0
     transitivity = nx.transitivity(G) if num_nodes > 0 else 0
-    diameter = nx.approximation.diameter(largest_connected_subgraph) if largest_connected_subgraph else 0,
+    diameter = nx.approximation.diameter(largest_connected_subgraph) if largest_connected_subgraph else 0
     return {
         "density": density,
         "avg_clustering": avg_clustering,
