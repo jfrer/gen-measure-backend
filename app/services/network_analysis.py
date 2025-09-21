@@ -2,9 +2,9 @@ import itertools
 from collections import defaultdict
 import networkx as nx
 
-from app.models import Publication
+from app.models import Publication, Author
 
-def get_graph(publications: list[Publication], label_nodes=True):
+def get_graph(publications: list[Publication], label_nodes=True) -> nx.Graph:
     G = nx.Graph()
     edge_weights = defaultdict(int)
     nodes = {}
@@ -25,15 +25,33 @@ def get_graph(publications: list[Publication], label_nodes=True):
         G.add_edge(str(author_1_id), str(author_2_id), weight=weight)
     return G
 
+def get_graph_from_edges_and_nodes(edges, authors: list[Author]) -> nx.Graph:
+    G = nx.Graph()
+    
+    for author in authors:
+        G.add_node(
+            str(author.id),
+            label = author.display_name,
+            orcid = author.orcid,
+            openalex_id = author.openalex_id
+        )
+    for a1, a2, weight in edges:
+        G.add_edge(str(a1), str(a2), weight = weight)
+    return G
+
 def get_cytoscape_json(G: nx.Graph):
     return nx.cytoscape_data(G)
 
 def get_network_stats(G: nx.Graph):
     num_nodes = G.number_of_nodes()
     largest_connected_subgraph = G.subgraph(max(nx.connected_components(G), key=len)) if (num_nodes > 1) else None
+    density = nx.density(G) if num_nodes > 0 else 0
+    avg_clustering = nx.approximation.average_clustering(G, trials=100) if num_nodes > 0 else 0
+    transitivity = nx.transitivity(G) if num_nodes > 0 else 0
+    diameter = nx.approximation.diameter(largest_connected_subgraph) if largest_connected_subgraph else 0,
     return {
-        "density": nx.density(G) if num_nodes > 0 else 0,
-        "avg_clustering": nx.approximation.average_clustering(G, trials=1000) if num_nodes > 0 else 0,
-        "transitivity": nx.transitivity(G) if num_nodes > 0 else 0,
-        "diameter": nx.approximation.diameter(largest_connected_subgraph) if largest_connected_subgraph else 0,
+        "density": density,
+        "avg_clustering": avg_clustering,
+        "transitivity": transitivity, 
+        "diameter": diameter, 
     }

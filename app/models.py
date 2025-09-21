@@ -1,4 +1,5 @@
 import datetime
+from sqlalchemy import UniqueConstraint
 from sqlmodel import JSON, Column, SQLModel, Field, Relationship
 
 class AuthorPublicationInstitutionLink(SQLModel, table=True):
@@ -16,6 +17,10 @@ class PublicationAuthorLink(PublicationAuthorLinkBase, table=True):
     author_affiliations: list["Institution"] = Relationship(back_populates="author_publications_links", link_model=AuthorPublicationInstitutionLink)
     author: "Author" = Relationship(back_populates="publication_links")
     publication: "Publication" = Relationship(back_populates="author_links")
+
+    __table_args__ = (
+        UniqueConstraint("publication_id", "author_id", name="uq_pub_author"),
+    )
 
 class PublicationAuthorLinkPublic(PublicationAuthorLinkBase):
     id: int

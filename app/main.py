@@ -4,12 +4,13 @@ from fastapi.concurrency import asynccontextmanager
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, and_, col, select, func
+from sqlalchemy.orm import aliased
 import logging
 import time
 
 from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
-from app.services.helper import get_publication_year_where_clause
-from app.services.network_analysis import get_cytoscape_json, get_graph, get_network_stats
+from app.services.helper import get_graph_edges_stmt, get_publication_year_where_clause
+from app.services.network_analysis import get_cytoscape_json, get_graph, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
 
 
@@ -121,6 +122,7 @@ async def get_publication(id: int, session: Session = Depends(get_db_session)):
 
 @app.post("/publication", response_model=PublicationPublicFull)
 async def create_publication(*, session: Session = Depends(get_db_session), publication: PublicationCreateFull):
+    logger.error("Creating publication")
     db_publication = None
     if publication.doi:
         stmt = select(Publication).where(Publication.doi == publication.doi)
@@ -130,14 +132,14 @@ async def create_publication(*, session: Session = Depends(get_db_session), publ
             Publication.year == publication.year, Publication.title == publication.title
         )
         db_publication = session.exec(stmt).first()
-    print(db_publication)
+    
     if db_publication:
         raise HTTPException(409, "Publication already exists")
     
     db_publication = Publication.model_validate(publication.model_dump(exclude={"authors", "source", "topics", "grants"}))
     session.add(db_publication)
     session.flush()
-
+    logger.error("Publication created")
     for author_link in publication.authors:
         db_author = None
         author = author_link.author
@@ -157,15 +159,21 @@ async def create_publication(*, session: Session = Depends(get_db_session), publ
             db_author = Author.model_validate(author)
             session.add(db_author)
             session.flush()
-        
-        db_pub_author_link = PublicationAuthorLink(
-            publication_id=db_publication.id,
-            author_id=db_author.id,
-            author_position=author_link.author_position,
-            author_affilations_raw=author_link.raw_affiliations
+        stmt = ( 
+            select(PublicationAuthorLink)
+            .where(PublicationAuthorLink.publication_id == db_publication.id)
+            .where(PublicationAuthorLink.author_id == db_author.id)
         )
-        session.add(db_pub_author_link)
-        session.flush()
+        db_pub_author_link = session.exec(stmt).first()
+        if not db_pub_author_link:
+            db_pub_author_link = PublicationAuthorLink(
+                publication_id=db_publication.id,
+                author_id=db_author.id,
+                author_position=author_link.author_position,
+                author_affilations_raw=author_link.raw_affiliations
+            )
+            session.add(db_pub_author_link)
+            session.flush()
 
         for institution in author_link.institutions:
             db_institution = None
@@ -273,17 +281,29 @@ async def get_network_analysis_statistics(
     include_missing_year: bool = Query(default=True)
 ):
     start_time = time.time()
+
     where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
-    clause_time = time.time()
-    db_publications = session.exec(select(Publication).where(where_stmt)).all()
+    edge_stmt = get_graph_edges_stmt(where_stmt)
+    edges = session.exec(edge_stmt).all()
+    
+    author_ids = set()
+    for a1, a2, _ in edges:
+        author_ids.add(a1)
+        author_ids.add(a2)
+    
+    author_stmt = select(Author).where(col(Author.id).in_(author_ids))
+    authors = session.exec(author_stmt).all()
+
     db_time = time.time()
-    graph = get_graph(list(db_publications), label_nodes=False)
+
+    graph = get_graph_from_edges_and_nodes(edges, list(authors))
+
     graph_time = time.time()
     #density, average clustering, overall clustering, diameter
     stats = get_network_stats(graph)
+    
     stats_time = time.time()
-    logger.error(f"Clause: {clause_time - start_time}")
-    logger.error(f"DB: {db_time - clause_time}")
+    logger.error(f"DB: {db_time - start_time}")
     logger.error(f"Graph: {graph_time - db_time}")
     logger.error(f"Stats: {stats_time - graph_time}")
     return stats
@@ -297,19 +317,53 @@ async def get_network_analysis_graph(
     include_missing_year: bool = Query(default=True),
 ):
     start_time = time.time()
+
     where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
-    clause_time = time.time()
-    db_publications = session.exec(select(Publication).where(where_stmt)).all()
+    edge_stmt = get_graph_edges_stmt(where_stmt)
+    edges = session.exec(edge_stmt).all()
+
+    author_ids = set()
+    for a1, a2, _ in edges:
+        author_ids.add(a1)
+        author_ids.add(a2)
+    
+    author_stmt = select(Author).where(col(Author.id).in_(author_ids))
+    authors = session.exec(author_stmt).all()
+
     db_time = time.time()
-    graph = get_graph(list(db_publications))
+
+    graph = get_graph_from_edges_and_nodes(edges, list(authors))
+
     graph_time = time.time()
+    
     json = get_cytoscape_json(graph)
+
     json_time = time.time()
-    logger.error(f"Clause: {clause_time - start_time}")
-    logger.error(f"DB: {db_time - clause_time}")
+    logger.error(f"DB: {db_time - start_time}")
     logger.error(f"Graph: {graph_time - db_time}")
     logger.error(f"JSON: {json_time - graph_time}")
     return json
+
+@app.get("/publications/coauthorships", response_model=list[Publication])
+def get_coauthor_publications(
+    *,
+    session: Session = Depends(get_db_session),
+    author1_id: int = Query(),
+    author2_id: int = Query(),
+):
+    pa_link1 = aliased(PublicationAuthorLink)
+    pa_link2 = aliased(PublicationAuthorLink)
+    stmt = (
+        select(Publication)
+        .join(pa_link1, col(pa_link1.publication_id) == col(Publication.id))
+        .join(
+            pa_link2,
+            and_((pa_link2.publication_id == Publication.id), (col(pa_link2.author_id) == author2_id))
+        )
+        .where(col(pa_link1.author_id) == author1_id)
+    )
+    db_publications = session.exec(stmt).all()
+    return db_publications
 
 @app.get("/topics/counts", response_model=list[TopicPublicWithCount])
 async def get_topics_publication_counts(
