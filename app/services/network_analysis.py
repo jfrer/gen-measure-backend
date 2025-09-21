@@ -1,6 +1,8 @@
 import itertools
 from collections import defaultdict
+from typing import cast
 import networkx as nx
+from networkx.classes.reportviews import DegreeView
 
 from app.models import Publication, Author
 
@@ -46,8 +48,8 @@ def get_network_stats(G: nx.Graph):
     num_nodes = G.number_of_nodes()
     largest_connected_subgraph = G.subgraph(max(nx.connected_components(G), key=len)) if (num_nodes > 1) else None
     density = nx.density(G) if num_nodes > 0 else 0
-    avg_clustering = nx.approximation.average_clustering(G, trials=100) if num_nodes > 0 else 0
-    transitivity = nx.transitivity(G) if num_nodes > 0 else 0
+    avg_clustering = nx.approximation.average_clustering(G, trials=1000) if num_nodes > 0 else 0
+    transitivity = faster_transitivity(G) if num_nodes > 0 else 0
     diameter = nx.approximation.diameter(largest_connected_subgraph) if largest_connected_subgraph else 0
     return {
         "density": density,
@@ -55,3 +57,14 @@ def get_network_stats(G: nx.Graph):
         "transitivity": transitivity, 
         "diameter": diameter, 
     }
+
+def faster_transitivity(G: nx.Graph) -> float:
+    triangle_dict = nx.triangles(G)
+    assert isinstance(triangle_dict, dict)
+
+    triangles = sum(triangle_dict.values()) // 3 # each triangle is counted 3 times
+    
+    degree_view = cast(DegreeView, G.degree)
+    triplets = sum(deg * (deg - 1) for n, deg in degree_view) // 2
+    transitivity = (3 * triangles) / triplets if triplets > 0 else 0
+    return transitivity

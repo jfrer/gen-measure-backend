@@ -7,10 +7,11 @@ from sqlmodel import Session, and_, col, select, func
 from sqlalchemy.orm import aliased
 import logging
 import time
+import networkx as nx
 
 from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
 from app.services.helper import get_graph_edges_stmt, get_publication_year_where_clause
-from app.services.network_analysis import get_cytoscape_json, get_graph, get_network_stats, get_graph_from_edges_and_nodes
+from app.services.network_analysis import get_cytoscape_json, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
 
 
@@ -301,7 +302,6 @@ async def get_network_analysis_statistics(
     graph_time = time.time()
     #density, average clustering, overall clustering, diameter
     stats = get_network_stats(graph)
-    
     stats_time = time.time()
     logger.error(f"DB: {db_time - start_time}")
     logger.error(f"Graph: {graph_time - db_time}")
@@ -344,7 +344,7 @@ async def get_network_analysis_graph(
     logger.error(f"JSON: {json_time - graph_time}")
     return json
 
-@app.get("/publications/coauthorships", response_model=list[Publication])
+@app.get("/coauthorships/publications", response_model=list[Publication])
 def get_coauthor_publications(
     *,
     session: Session = Depends(get_db_session),
