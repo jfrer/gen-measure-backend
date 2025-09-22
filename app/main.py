@@ -8,7 +8,7 @@ from sqlalchemy.orm import aliased, selectinload
 import logging
 import time
 
-from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
+from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, SourcePublic, SourcePublicWithCount, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
 from app.services.helper import get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_where_clause
 from app.services.network_analysis import get_cytoscape_json, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
@@ -85,8 +85,8 @@ async def get_publications(
     max_year: int | None = Query(default=None),
     include_missing_year: bool = Query(default=True)
 ):
-    where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
-    publications = session.exec(select(Publication).where(where_stmt).offset(offset).limit(limit)).all()
+    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    publications = session.exec(select(Publication).where(year_filter).offset(offset).limit(limit)).all()
     return publications
 
 @app.get("/publications/count")
@@ -272,7 +272,39 @@ async def create_publication(*, session: Session = Depends(get_db_session), publ
     session.refresh(db_publication)
     return db_publication
 
-@app.get('/network-analysis/stats', response_class=JSONResponse)
+@app.get("/sources/ranking", response_model=list[SourcePublicWithCount])
+async def get_sources_ranking(
+    *,
+    session: Session = Depends(get_db_session),
+    limit: int | None = Query(default=None),
+    ranking_key: Literal["impact_factor", "h_index", "i10_index"] = Query(default="impact_factor"),
+    min_year: int | None = Query(default=None),
+    max_year: int | None = Query(default=None),
+    include_missing_year: bool = Query(default=True)
+):
+    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    stmt = (
+        select(Source, func.count(func.distinct(Publication.id)).label("publication_count"))
+        .outerjoin(Publication, col(Publication.source_id) == col(Source.id))
+        .where(year_filter)
+        .group_by(col(Source.id))
+        .order_by(col(getattr(Source, ranking_key)).desc())
+    )
+
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    
+
+    results = session.exec(stmt).all()
+
+    return [
+        SourcePublicWithCount.model_validate({
+            **source.model_dump(),
+            "publication_count": count,
+        }) for source, count in results
+    ]
+
+@app.get("/network-analysis/stats", response_class=JSONResponse)
 async def get_network_analysis_statistics(
     *, 
     session: Session = Depends(get_db_session), 
@@ -282,8 +314,8 @@ async def get_network_analysis_statistics(
 ):
     start_time = time.time()
 
-    where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
-    edge_stmt = get_graph_edges_stmt(where_stmt)
+    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    edge_stmt = get_graph_edges_stmt(year_filter)
     edges = session.exec(edge_stmt).all()
     
     author_ids = set()
@@ -307,7 +339,7 @@ async def get_network_analysis_statistics(
     logger.error(f"Stats: {stats_time - graph_time}")
     return stats
 
-@app.get('/network-analysis/graph', response_class=JSONResponse)
+@app.get("/network-analysis/graph", response_class=JSONResponse)
 async def get_network_analysis_graph(
     *, 
     session: Session = Depends(get_db_session),
@@ -317,8 +349,8 @@ async def get_network_analysis_graph(
 ):
     start_time = time.time()
 
-    where_stmt = get_publication_year_where_clause(min_year, max_year, include_missing_year)
-    edge_stmt = get_graph_edges_stmt(where_stmt)
+    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    edge_stmt = get_graph_edges_stmt(year_filter)
     edges = session.exec(edge_stmt).all()
 
     author_ids = set()
@@ -376,12 +408,12 @@ async def get_topics_publication_counts(
     stmt = (
         select(Topic, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
         .select_from(Topic)
-        .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
+        .outerjoin(PublicationTopicLink, col(PublicationTopicLink.topic_id) == col(Topic.id))
     )
 
     if min_year is not None or max_year is not None or not include_missing_year:
         year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
-        stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
+        stmt = stmt.outerjoin(Publication, col(Publication.id) == col(PublicationTopicLink.publication_id)).where(year_filter)
 
     if subfield_id:
         stmt = stmt.where(Topic.subfield_id == subfield_id)
@@ -412,13 +444,13 @@ async def get_subfields_publication_counts(
     stmt = (
         select(Subfield, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
         .select_from(Subfield)
-        .outerjoin(Topic, and_(Topic.subfield_id == Subfield.id))
-        .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
+        .outerjoin(Topic, col(Topic.subfield_id) == col(Subfield.id))
+        .outerjoin(PublicationTopicLink, col(PublicationTopicLink.topic_id) == col(Topic.id))
     )
 
     if min_year is not None or max_year is not None or not include_missing_year:
         year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
-        stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
+        stmt = stmt.outerjoin(Publication, col(Publication.id) == col(PublicationTopicLink.publication_id)).where(year_filter)
 
     if field_id:
         stmt = stmt.where(Subfield.topicfield_id == field_id)
@@ -519,14 +551,13 @@ async def get_domains_publication_counts_nested(
     max_year: int | None = Query(default=None),
     include_missing_year: bool = Query(default=True),
 ):
+    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+
     topic_mappings_stmt = (
         select(PublicationTopicLink.topic_id, Publication.id)
         .join(Publication, col(Publication.id) == col(PublicationTopicLink.publication_id))
+        .where(year_filter)
     )
-
-    if min_year is not None or max_year is not None or not include_missing_year:
-        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
-        topic_mappings_stmt = topic_mappings_stmt.where(year_filter)
 
     topic_mappings_result = session.exec(topic_mappings_stmt).all()
     

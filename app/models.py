@@ -136,6 +136,9 @@ class SourceCreate(SourceBase):
 class SourcePublic(SourceBase):
     id: int
 
+class SourcePublicWithCount(SourcePublic):
+    publication_count: int
+
 class TopicBaseInterface(SQLModel):
     openalex_id: str | None = Field(default=None, index=True, unique=True)
     display_name: str
