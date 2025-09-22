@@ -4,13 +4,12 @@ from fastapi.concurrency import asynccontextmanager
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session, and_, col, select, func
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, selectinload
 import logging
 import time
-import networkx as nx
 
-from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
-from app.services.helper import get_graph_edges_stmt, get_publication_year_where_clause
+from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
+from app.services.helper import get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_where_clause
 from app.services.network_analysis import get_cytoscape_json, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
 
@@ -510,3 +509,37 @@ async def get_domains_publication_counts(
             publication_count = count 
         ) for domain, count in results
     ]
+
+
+@app.get("/domains/nested-counts", response_model=list[DomainPublicWithCountFullHierarchy])
+async def get_domains_publication_counts_nested(
+    *, 
+    session: Session = Depends(get_db_session),
+    min_year: int | None = Query(default=None),
+    max_year: int | None = Query(default=None),
+    include_missing_year: bool = Query(default=True),
+):
+    topic_mappings_stmt = (
+        select(PublicationTopicLink.topic_id, Publication.id)
+        .join(Publication, col(Publication.id) == col(PublicationTopicLink.publication_id))
+    )
+
+    if min_year is not None or max_year is not None or not include_missing_year:
+        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+        topic_mappings_stmt = topic_mappings_stmt.where(year_filter)
+
+    topic_mappings_result = session.exec(topic_mappings_stmt).all()
+    
+    topic_publications_map: dict[int, set[int]] = {}
+    for topic_id, publication_id in topic_mappings_result:
+        topic_publications_map.setdefault(topic_id or -1, set()).add(publication_id or -1)
+    
+    hierarchy_stmt = select(Domain).options(
+        selectinload(Domain.topicfields)
+        .selectinload(TopicField.subfields)
+        .selectinload(Subfield.topics)
+    )
+
+    domains = session.exec(hierarchy_stmt)
+    
+    return [get_domain_nested_with_count(domain, topic_publications_map) for domain in domains]

@@ -1,5 +1,6 @@
 import datetime
 from sqlalchemy import UniqueConstraint
+from sqlalchemy.orm import Mapped
 from sqlmodel import JSON, Column, SQLModel, Field, Relationship
 
 class AuthorPublicationInstitutionLink(SQLModel, table=True):
@@ -168,7 +169,7 @@ class SubfieldBase(TopicBaseInterface):
 class Subfield(SubfieldBase, table=True):
     id: int | None = Field(default=None, primary_key=True) 
     
-    topics: list["Topic"] = Relationship(back_populates="subfield")
+    topics: Mapped[list["Topic"]] = Relationship(back_populates="subfield") #Mapped is needed to use selectinload without typing errors
     topicfield: "TopicField" = Relationship(back_populates="subfields") 
     
 class SubfieldCreate(SubfieldBase):
@@ -190,7 +191,7 @@ class TopicFieldBase(TopicBaseInterface):
 class TopicField(TopicFieldBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
-    subfields: list["Subfield"] = Relationship(back_populates="topicfield")
+    subfields: Mapped[list["Subfield"]] = Relationship(back_populates="topicfield")
     domain: "Domain" = Relationship(back_populates="topicfields")
 
 class TopicFieldCreate(TopicFieldBase):
@@ -211,7 +212,7 @@ class DomainBase(TopicBaseInterface):
 class Domain(DomainBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
-    topicfields: list["TopicField"] = Relationship(back_populates="domain")
+    topicfields: Mapped[list["TopicField"]] = Relationship(back_populates="domain")
 
 class DomainCreate(DomainBase):
     pass
@@ -221,6 +222,15 @@ class DomainPublic(DomainBase):
 
 class DomainPublicWithCount(DomainPublic):
     publication_count: int
+
+class SubfieldPublicWithCountFullHierarchy(SubfieldPublicWithCount):
+    topics: list["TopicPublicWithCount"] = []
+
+class TopicFieldPublicWithCountFullHierarchy(TopicFieldPublicWithCount):
+    subfields: list["SubfieldPublicWithCountFullHierarchy"] = []
+
+class DomainPublicWithCountFullHierarchy(DomainPublicWithCount):
+    fields: list["TopicFieldPublicWithCountFullHierarchy"] = []
 
 class FunderBase(SQLModel):
     openalex_id: str | None = Field(default=None, unique=True)
