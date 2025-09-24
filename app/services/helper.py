@@ -2,10 +2,14 @@ from sqlalchemy import ColumnElement, Select
 from sqlmodel import and_, col, func, or_, select
 from sqlalchemy.orm import aliased
 
+from app.params import YearQueryParams
 from app.models import Domain, DomainPublicWithCountFullHierarchy, Publication, PublicationAuthorLink, Subfield, SubfieldPublicWithCountFullHierarchy, Topic, TopicField, TopicFieldPublicWithCountFullHierarchy, TopicPublicWithCount
 
 
-def get_publication_year_where_clause(min_year: int | None, max_year: int | None, include_missing_year: bool) -> ColumnElement[bool]:
+def get_publication_year_where_clause(year_query: YearQueryParams) -> ColumnElement[bool]:
+    min_year = year_query.min_year
+    max_year = year_query.max_year
+    include_missing_year = year_query.include_missing_year
     conditions = [col(Publication.year) != None]
     if min_year is not None:
         conditions.append(col(Publication.year) >= min_year)

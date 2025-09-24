@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.concurrency import asynccontextmanager
 from fastapi.responses import JSONResponse
@@ -9,6 +9,7 @@ import logging
 import time
 
 from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, SourcePublic, SourcePublicWithCount, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
+from app.params import PaginationParams, YearQueryParams
 from app.services.helper import get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_where_clause
 from app.services.network_analysis import get_cytoscape_json, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
@@ -30,6 +31,8 @@ app.add_middleware(
 )
 
 logger = logging.getLogger(__name__)
+
+
     
 @app.get("/")
 async def ping():
@@ -53,8 +56,7 @@ async def get_author_by_openalex_id(openalex_id: str, session: Session = Depends
 async def get_authors(
     *, 
     session: Session = Depends(get_db_session), 
-    offset: int = Query(default=0, ge=0), 
-    limit: int = Query(default=100, ge=1, le=100),
+    pagination: Annotated[PaginationParams, Depends()],
     sort_by: Literal["id", "display_name", "ocrid", "openalex_id", "last_name"] = Query(default="id"),
     sort_order: Literal["asc", "desc"] = Query(default="asc")
 ):
@@ -72,21 +74,18 @@ async def get_authors(
     if sort_order == "desc":
         sort_column = sort_column.desc()
     
-    authors = session.exec(select(Author).order_by(sort_column).offset(offset).limit(limit)).all()
+    authors = session.exec(select(Author).order_by(sort_column).offset(pagination.offset).limit(pagination.limit)).all()
     return authors
 
 @app.get("/publications", response_model=list[PublicationPublic])
 async def get_publications(
-    *, 
+    *,
     session: Session = Depends(get_db_session), 
-    offset: int = 0, 
-    limit: int = Query(default=100, le=100),
-    min_year: int | None = Query(default=None),
-    max_year: int | None = Query(default=None),
-    include_missing_year: bool = Query(default=True)
+    pagination: Annotated[PaginationParams, Depends()],
+    year_query: Annotated[YearQueryParams, Depends()],
 ):
-    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
-    publications = session.exec(select(Publication).where(year_filter).offset(offset).limit(limit)).all()
+    year_filter = get_publication_year_where_clause(year_query)
+    publications = session.exec(select(Publication).where(year_filter).offset(pagination.offset).limit(pagination.limit)).all()
     return publications
 
 @app.get("/publications/count")
@@ -278,11 +277,9 @@ async def get_sources_ranking(
     session: Session = Depends(get_db_session),
     limit: int | None = Query(default=None),
     ranking_key: Literal["impact_factor", "h_index", "i10_index"] = Query(default="impact_factor"),
-    min_year: int | None = Query(default=None),
-    max_year: int | None = Query(default=None),
-    include_missing_year: bool = Query(default=True)
+    year_query: Annotated[YearQueryParams, Depends()]
 ):
-    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    year_filter = get_publication_year_where_clause(year_query)
     stmt = (
         select(Source, func.count(func.distinct(Publication.id)).label("publication_count"))
         .outerjoin(Publication, col(Publication.source_id) == col(Source.id))
@@ -308,13 +305,11 @@ async def get_sources_ranking(
 async def get_network_analysis_statistics(
     *, 
     session: Session = Depends(get_db_session), 
-    min_year: int | None = Query(default=None),
-    max_year: int | None = Query(default=None),
-    include_missing_year: bool = Query(default=True)
+    year_query: Annotated[YearQueryParams, Depends()]
 ):
     start_time = time.time()
 
-    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    year_filter = get_publication_year_where_clause(year_query)
     edge_stmt = get_graph_edges_stmt(year_filter)
     edges = session.exec(edge_stmt).all()
     
@@ -343,13 +338,11 @@ async def get_network_analysis_statistics(
 async def get_network_analysis_graph(
     *, 
     session: Session = Depends(get_db_session),
-    min_year: int | None = Query(default=None),
-    max_year: int | None = Query(default=None),
-    include_missing_year: bool = Query(default=True),
+    year_query: Annotated[YearQueryParams, Depends()],
 ):
     start_time = time.time()
 
-    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    year_filter = get_publication_year_where_clause(year_query)
     edge_stmt = get_graph_edges_stmt(year_filter)
     edges = session.exec(edge_stmt).all()
 
@@ -401,9 +394,7 @@ async def get_topics_publication_counts(
     *, 
     session: Session = Depends(get_db_session),
     subfield_id: int | None = Query(default=None),
-    min_year: int | None = Query(default=None),
-    max_year: int | None = Query(default=None),
-    include_missing_year: bool = Query(default=True),
+    year_query: Annotated[YearQueryParams, Depends()],
 ):
     stmt = (
         select(Topic, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
@@ -411,8 +402,8 @@ async def get_topics_publication_counts(
         .outerjoin(PublicationTopicLink, col(PublicationTopicLink.topic_id) == col(Topic.id))
     )
 
-    if min_year is not None or max_year is not None or not include_missing_year:
-        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
+        year_filter = get_publication_year_where_clause(year_query)
         stmt = stmt.outerjoin(Publication, col(Publication.id) == col(PublicationTopicLink.publication_id)).where(year_filter)
 
     if subfield_id:
@@ -437,9 +428,7 @@ async def get_subfields_publication_counts(
     *, 
     session: Session = Depends(get_db_session),
     field_id: int | None = Query(default=None),
-    min_year: int | None = Query(default=None),
-    max_year: int | None = Query(default=None),
-    include_missing_year: bool = Query(default=True),
+    year_query: Annotated[YearQueryParams, Depends()],
 ):
     stmt = (
         select(Subfield, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
@@ -448,8 +437,8 @@ async def get_subfields_publication_counts(
         .outerjoin(PublicationTopicLink, col(PublicationTopicLink.topic_id) == col(Topic.id))
     )
 
-    if min_year is not None or max_year is not None or not include_missing_year:
-        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
+        year_filter = get_publication_year_where_clause(year_query)
         stmt = stmt.outerjoin(Publication, col(Publication.id) == col(PublicationTopicLink.publication_id)).where(year_filter)
 
     if field_id:
@@ -473,9 +462,7 @@ async def get_fields_publication_counts(
     *, 
     session: Session = Depends(get_db_session),
     domain_id: int | None = Query(default=None),
-    min_year: int | None = Query(default=None),
-    max_year: int | None = Query(default=None),
-    include_missing_year: bool = Query(default=True),
+    year_query: Annotated[YearQueryParams, Depends()],
 ):
     stmt = (
         select(TopicField, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
@@ -486,8 +473,8 @@ async def get_fields_publication_counts(
 
     )
 
-    if min_year is not None or max_year is not None or not include_missing_year:
-        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
+        year_filter = get_publication_year_where_clause(year_query)
         stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
     
     if domain_id:
@@ -511,9 +498,7 @@ async def get_fields_publication_counts(
 async def get_domains_publication_counts(
     *, 
     session: Session = Depends(get_db_session),
-    min_year: int | None = Query(default=None),
-    max_year: int | None = Query(default=None),
-    include_missing_year: bool = Query(default=True),
+    year_query: Annotated[YearQueryParams, Depends()],
 ):
     stmt = (
         select(Domain, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
@@ -524,8 +509,8 @@ async def get_domains_publication_counts(
         .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
     )
 
-    if min_year is not None or max_year is not None or not include_missing_year:
-        year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
+        year_filter = get_publication_year_where_clause(year_query)
         stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
 
     stmt = (
@@ -547,11 +532,9 @@ async def get_domains_publication_counts(
 async def get_domains_publication_counts_nested(
     *, 
     session: Session = Depends(get_db_session),
-    min_year: int | None = Query(default=None),
-    max_year: int | None = Query(default=None),
-    include_missing_year: bool = Query(default=True),
+    year_query: Annotated[YearQueryParams, Depends()],
 ):
-    year_filter = get_publication_year_where_clause(min_year, max_year, include_missing_year)
+    year_filter = get_publication_year_where_clause(year_query)
 
     topic_mappings_stmt = (
         select(PublicationTopicLink.topic_id, Publication.id)
