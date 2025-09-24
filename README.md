@@ -13,11 +13,15 @@ Requirements: python3 and pip
 5. Install the requirements `pip install -r requirements.txt`
 
 ## Usage
+There are multiple options for starting the API server depending on the use case. For development on the API, you propably should use the second option or add `--reload` to the first option (at the cost of higher resource consumption).
 
-### API
-
-1. Start the development server with `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4`
+### Multiple Workers (better Performance)
+1. Start the server with `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4`
 2. Open http://localhost:8000 in your browser
+
+### Fast Reload (Development)
+1. Start the development server with `fastapi dev`
+2. Open http://localhost:8000 in your browser 
 
 You can view the API documentation under http://localhost:8000/docs or http://localhost:8000/redoc
 
