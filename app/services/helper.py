@@ -1,15 +1,15 @@
 from sqlalchemy import ColumnElement, Select
-from sqlmodel import and_, col, func, or_, select
+from sqlmodel import SQLModel, and_, col, exists, func, not_, or_, select
 from sqlalchemy.orm import aliased
 
-from app.params import YearQueryParams
-from app.models import Domain, DomainPublicWithCountFullHierarchy, Publication, PublicationAuthorLink, Subfield, SubfieldPublicWithCountFullHierarchy, Topic, TopicField, TopicFieldPublicWithCountFullHierarchy, TopicPublicWithCount
+from app.schemas import DomainQueryParams, JoinFuncParams, YearQueryParams
+from app.models import Domain, DomainPublicWithCountFullHierarchy, Publication, PublicationAuthorLink, PublicationTopicLink, Subfield, SubfieldPublicWithCountFullHierarchy, Topic, TopicField, TopicFieldPublicWithCountFullHierarchy, TopicPublicWithCount
 
 
-def get_publication_year_where_clause(year_query: YearQueryParams) -> ColumnElement[bool]:
-    min_year = year_query.min_year
-    max_year = year_query.max_year
-    include_missing_year = year_query.include_missing_year
+def get_publication_year_filter(params: YearQueryParams) -> ColumnElement[bool]:
+    min_year = params.min_year
+    max_year = params.max_year
+    include_missing_year = params.include_missing_year
     conditions = [col(Publication.year) != None]
     if min_year is not None:
         conditions.append(col(Publication.year) >= min_year)
@@ -19,7 +19,45 @@ def get_publication_year_where_clause(year_query: YearQueryParams) -> ColumnElem
     where_stmt = or_(year_range_expr, Publication.year == None) if include_missing_year else year_range_expr
     return where_stmt
 
-def get_graph_edges_stmt(where_stmt: ColumnElement[bool]):
+def get_domain_filter_with_joins(params: DomainQueryParams) -> tuple[list[JoinFuncParams], ColumnElement[bool] | None]:
+    '''
+    Returns: 
+        - list of joins in order from the reference point of Publication
+        - filter to use in where() or None
+    '''
+    level = params.topic_level
+    id = params.topic_level_entity_id
+    missing_only = params.missing_topics_only
+    if missing_only:
+        return [], not_(
+            exists().where(col(PublicationTopicLink.publication_id) == col(Publication.id))
+        )
+
+    if not level or not id:
+        return [], None
+    
+    joins = [
+        JoinFuncParams(target=PublicationTopicLink, onclause=col(PublicationTopicLink.publication_id) == col(Publication.id), outer=True),
+        JoinFuncParams(target=Topic, onclause=col(Topic.id) == col(PublicationTopicLink.topic_id), outer=True)
+    ]
+    if level == "topic":
+        return joins, col(Topic.id) == id
+    
+    joins.append(JoinFuncParams(target=Subfield, onclause=col(Subfield.id) == col(Topic.subfield_id), outer=True))
+    if level == "subfield":
+        return joins, col(Subfield.id) == id
+    
+    joins.append(JoinFuncParams(target=TopicField, onclause=col(TopicField.id) == col(Subfield.topicfield_id), outer=True))
+    if level == "field":
+        return joins, col(TopicField.id) == id
+    
+    joins.append(JoinFuncParams(target=Domain, onclause=col(Domain.id) == col(TopicField.domain_id), outer=True))
+    if level == "domain":
+        return joins, col(Domain.id) == id
+
+    return [], None
+
+def get_graph_edges_stmt(where_stmt: ColumnElement[bool], additional_joins: list[JoinFuncParams]):
     pa_link1 = aliased(PublicationAuthorLink)
     pa_link2 = aliased(PublicationAuthorLink)
     edge_stmt = (
@@ -30,9 +68,16 @@ def get_graph_edges_stmt(where_stmt: ColumnElement[bool]):
         )
         .join(pa_link2, and_((pa_link1.publication_id == pa_link2.publication_id), (col(pa_link1.author_id) < col(pa_link2.author_id))))
         .join(Publication, and_(Publication.id == pa_link1.publication_id))
-        .where(where_stmt)
-        .group_by(col(pa_link1.author_id), col(pa_link2.author_id))
+
     )
+    for add_join in additional_joins:
+        edge_stmt = edge_stmt.join(add_join.target, add_join.onclause, isouter=add_join.outer)
+    edge_stmt = (
+      edge_stmt
+        .where(where_stmt)
+        .group_by(col(pa_link1.author_id), col(pa_link2.author_id))  
+    )
+
     return edge_stmt
 
 def get_topic_with_count(topic: Topic, topic_publications_map: dict[int, set[int]]) -> TopicPublicWithCount:

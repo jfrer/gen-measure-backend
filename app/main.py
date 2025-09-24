@@ -9,8 +9,8 @@ import logging
 import time
 
 from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, SourcePublic, SourcePublicWithCount, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
-from app.params import PaginationParams, YearQueryParams
-from app.services.helper import get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_where_clause
+from app.schemas import DomainQueryParams, PaginationParams, YearQueryParams
+from app.services.helper import get_domain_filter_with_joins, get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_filter
 from app.services.network_analysis import get_cytoscape_json, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
 
@@ -83,22 +83,44 @@ async def get_publications(
     session: Session = Depends(get_db_session), 
     pagination: Annotated[PaginationParams, Depends()],
     year_query: Annotated[YearQueryParams, Depends()],
+    domain_query: Annotated[DomainQueryParams, Depends()]
 ):
-    year_filter = get_publication_year_where_clause(year_query)
-    publications = session.exec(select(Publication).where(year_filter).offset(pagination.offset).limit(pagination.limit)).all()
+    year_filter = get_publication_year_filter(year_query)
+
+    stmt = select(Publication)
+    domain_joins, domain_filter = get_domain_filter_with_joins(domain_query)
+    for domain_join in domain_joins:
+        stmt = stmt.join(domain_join.target, domain_join.onclause, isouter=domain_join.outer)
+    if domain_filter is not None:
+        stmt = stmt.where(domain_filter)
+    
+    publications = session.exec(
+        stmt
+        .where(year_filter)
+        .group_by(col(Publication.id))
+        .offset(pagination.offset)
+        .limit(pagination.limit)
+    ).all()
     return publications
 
 @app.get("/publications/count")
 async def get_publications_count(
     *, 
     session: Session = Depends(get_db_session), 
-    year_query: Annotated[YearQueryParams, Depends()]
+    year_query: Annotated[YearQueryParams, Depends()],
+    domain_query: Annotated[DomainQueryParams, Depends()],
 ):
-    if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
-        year_filter = get_publication_year_where_clause(year_query)
-        stmt = select(func.count(col(Publication.id))).where(year_filter)
-    else:
-        stmt = select(func.count(col(Publication.id)))
+    stmt = select(func.count(func.distinct(col(Publication.id)))).select_from(Publication)
+    
+    domain_joins, domain_filter = get_domain_filter_with_joins(domain_query)
+    for domain_join in domain_joins:
+        stmt = stmt.join(domain_join.target, domain_join.onclause, isouter=domain_join.outer)
+    if domain_filter is not None:
+        stmt = stmt.where(domain_filter)
+    
+    year_filter = get_publication_year_filter(year_query)
+    stmt = stmt.where(year_filter)
+
     count = session.exec(stmt).one()
     return {
         "count": count
@@ -108,10 +130,20 @@ async def get_publications_count(
 async def get_publications_citations_count(
     *, 
     session: Session = Depends(get_db_session),
-    year_query_published: Annotated[YearQueryParams, Depends()] #TODO: add year_query_cited
+    year_query_published: Annotated[YearQueryParams, Depends()], #TODO: add year_query_cited,
+    domain_query: Annotated[DomainQueryParams, Depends()],
 ):
-    year_filter = get_publication_year_where_clause(year_query_published)
-    stmt = select(Publication.citations_count).where(Publication.citations_count != None).where(year_filter)
+    stmt = select(Publication.citations_count).select_from(Publication).where(Publication.citations_count != None)
+    
+    domain_joins, domain_filter = get_domain_filter_with_joins(domain_query)
+    for domain_join in domain_joins:
+        stmt = stmt.join(domain_join.target, domain_join.onclause, isouter=domain_join.outer)
+    if domain_filter is not None:
+        stmt = stmt.where(domain_filter)
+
+    year_filter = get_publication_year_filter(year_query_published)
+    stmt = stmt.where(year_filter)
+    
     result = session.exec(stmt).all()
     total = sum(list(result)) if result else 0 #type: ignore
     num_publications = len(list(result)) if result else 0
@@ -287,21 +319,31 @@ async def get_sources_ranking(
     session: Session = Depends(get_db_session),
     limit: int | None = Query(default=None),
     ranking_key: Literal["impact_factor", "h_index", "i10_index"] = Query(default="impact_factor"),
-    year_query: Annotated[YearQueryParams, Depends()]
+    year_query: Annotated[YearQueryParams, Depends()],
+    domain_query: Annotated[DomainQueryParams, Depends()]
 ):
-    year_filter = get_publication_year_where_clause(year_query)
     stmt = (
         select(Source, func.count(func.distinct(Publication.id)).label("publication_count"))
         .outerjoin(Publication, col(Publication.source_id) == col(Source.id))
+    )
+
+    domain_joins, domain_filter = get_domain_filter_with_joins(domain_query)
+    for domain_join in domain_joins:
+        stmt = stmt.join(domain_join.target, domain_join.onclause, isouter=domain_join.outer)
+    if domain_filter is not None:
+        stmt = stmt.where(domain_filter)
+    
+    year_filter = get_publication_year_filter(year_query)
+    stmt =  (
+        stmt
         .where(year_filter)
         .group_by(col(Source.id))
         .order_by(col(getattr(Source, ranking_key)).desc())
-    )
+    ) 
 
     if limit is not None:
         stmt = stmt.limit(limit)
     
-
     results = session.exec(stmt).all()
 
     return [
@@ -315,12 +357,20 @@ async def get_sources_ranking(
 async def get_network_analysis_statistics(
     *, 
     session: Session = Depends(get_db_session), 
-    year_query: Annotated[YearQueryParams, Depends()]
+    year_query: Annotated[YearQueryParams, Depends()],
+    domain_query: Annotated[DomainQueryParams, Depends()],
 ):
     start_time = time.time()
 
-    year_filter = get_publication_year_where_clause(year_query)
-    edge_stmt = get_graph_edges_stmt(year_filter)
+    filter = get_publication_year_filter(year_query)
+    
+    domain_joins, domain_filter = get_domain_filter_with_joins(domain_query)
+    if domain_filter is not None:
+        filter = and_(filter, domain_filter)    
+    else:
+        domain_joins = []
+
+    edge_stmt = get_graph_edges_stmt(filter, domain_joins)
     edges = session.exec(edge_stmt).all()
     
     author_ids = set()
@@ -349,11 +399,18 @@ async def get_network_analysis_graph(
     *, 
     session: Session = Depends(get_db_session),
     year_query: Annotated[YearQueryParams, Depends()],
+    domain_query: Annotated[DomainQueryParams, Depends()]
 ):
     start_time = time.time()
 
-    year_filter = get_publication_year_where_clause(year_query)
-    edge_stmt = get_graph_edges_stmt(year_filter)
+    filter = get_publication_year_filter(year_query)
+    
+    domain_joins, domain_filter = get_domain_filter_with_joins(domain_query)
+    if domain_filter is not None:
+        filter = and_(filter, domain_filter)    
+    else:
+        domain_joins = []
+    edge_stmt = get_graph_edges_stmt(filter, domain_joins)
     edges = session.exec(edge_stmt).all()
 
     author_ids = set()
@@ -413,7 +470,7 @@ async def get_topics_publication_counts(
     )
 
     if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
-        year_filter = get_publication_year_where_clause(year_query)
+        year_filter = get_publication_year_filter(year_query)
         stmt = stmt.outerjoin(Publication, col(Publication.id) == col(PublicationTopicLink.publication_id)).where(year_filter)
 
     if subfield_id:
@@ -448,7 +505,7 @@ async def get_subfields_publication_counts(
     )
 
     if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
-        year_filter = get_publication_year_where_clause(year_query)
+        year_filter = get_publication_year_filter(year_query)
         stmt = stmt.outerjoin(Publication, col(Publication.id) == col(PublicationTopicLink.publication_id)).where(year_filter)
 
     if field_id:
@@ -484,7 +541,7 @@ async def get_fields_publication_counts(
     )
 
     if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
-        year_filter = get_publication_year_where_clause(year_query)
+        year_filter = get_publication_year_filter(year_query)
         stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
     
     if domain_id:
@@ -519,8 +576,10 @@ async def get_domains_publication_counts(
         .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
     )
 
+    
+
     if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
-        year_filter = get_publication_year_where_clause(year_query)
+        year_filter = get_publication_year_filter(year_query)
         stmt = stmt.outerjoin(Publication, and_(Publication.id == PublicationTopicLink.publication_id)).where(year_filter)
 
     stmt = (
@@ -542,9 +601,9 @@ async def get_domains_publication_counts(
 async def get_domains_publication_counts_nested(
     *, 
     session: Session = Depends(get_db_session),
-    year_query: Annotated[YearQueryParams, Depends()],
+    year_query: Annotated[YearQueryParams, Depends()], #TODO: add domain_query
 ):
-    year_filter = get_publication_year_where_clause(year_query)
+    year_filter = get_publication_year_filter(year_query) 
 
     topic_mappings_stmt = (
         select(PublicationTopicLink.topic_id, Publication.id)
