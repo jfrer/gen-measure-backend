@@ -16,9 +16,8 @@ Requirements: python3 and pip
 
 ### API
 
-1. Change to the app directory with `cd app`
-2. Start the development server with `fastapi dev`
-3. Open http://localhost:8000 in your browser
+1. Start the development server with `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4`
+2. Open http://localhost:8000 in your browser
 
 You can view the API documentation under http://localhost:8000/docs or http://localhost:8000/redoc
 

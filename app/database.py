@@ -1,7 +1,10 @@
+from pathlib import Path
 from sqlmodel import SQLModel, Session, create_engine
 from . import models #required for table creation
 
-sqlite_file_name = "database.db"
+basedir = Path(__file__).parent.absolute()
+
+sqlite_file_name = f"{basedir}/database.db"
 sqlite_url = f"sqlite:///{sqlite_file_name}"
 
 connect_args = {"check_same_thread": False}
