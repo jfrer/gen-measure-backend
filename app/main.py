@@ -89,9 +89,14 @@ async def get_publications(
     return publications
 
 @app.get("/publications/count")
-async def get_publications_count(*, session: Session = Depends(get_db_session), year: int | None = Query(default=None)):
-    if year:
-        stmt = select(func.count(col(Publication.id))).where(Publication.year == year)
+async def get_publications_count(
+    *, 
+    session: Session = Depends(get_db_session), 
+    year_query: Annotated[YearQueryParams, Depends()]
+):
+    if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
+        year_filter = get_publication_year_where_clause(year_query)
+        stmt = select(func.count(col(Publication.id))).where(year_filter)
     else:
         stmt = select(func.count(col(Publication.id)))
     count = session.exec(stmt).one()
@@ -100,8 +105,13 @@ async def get_publications_count(*, session: Session = Depends(get_db_session), 
     }
 
 @app.get("/publications/citations")
-async def get_publications_citations_count(*, session: Session = Depends(get_db_session)):
-    stmt = select(Publication.citations_count).where(Publication.citations_count != None)
+async def get_publications_citations_count(
+    *, 
+    session: Session = Depends(get_db_session),
+    year_query_published: Annotated[YearQueryParams, Depends()] #TODO: add year_query_cited
+):
+    year_filter = get_publication_year_where_clause(year_query_published)
+    stmt = select(Publication.citations_count).where(Publication.citations_count != None).where(year_filter)
     result = session.exec(stmt).all()
     total = sum(list(result)) if result else 0 #type: ignore
     num_publications = len(list(result)) if result else 0
