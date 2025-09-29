@@ -16,7 +16,7 @@ Requirements: python3 and pip
 There are multiple options for starting the API server depending on the use case. For development on the API, you propably should use the second option or add `--reload` to the first option (at the cost of higher resource consumption).
 
 ### Multiple Workers (better Performance)
-1. Start the server with `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4`
+1. Start the server with `fastapi run --workers 4`
 2. Open http://localhost:8000 in your browser
 
 ### Fast Reload (Development)
