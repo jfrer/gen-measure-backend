@@ -103,14 +103,17 @@ async def get_publications(
     ).all()
     return publications
 
-@app.get("/publications/count")
+@app.get("/publications/counts")
 async def get_publications_count(
     *, 
     session: Session = Depends(get_db_session), 
     year_query: Annotated[YearQueryParams, Depends()],
     domain_query: Annotated[DomainQueryParams, Depends()],
 ):
-    stmt = select(func.count(func.distinct(col(Publication.id)))).select_from(Publication)
+    stmt = select(
+        Publication.year,
+        func.count(func.distinct(col(Publication.id))).label("count"),
+    ).select_from(Publication)
     
     domain_joins, domain_filter = get_domain_filter_with_joins(domain_query)
     for domain_join in domain_joins:
@@ -121,11 +124,21 @@ async def get_publications_count(
     year_filter = get_publication_year_filter(year_query)
     stmt = stmt.where(year_filter)
 
-    count = session.exec(stmt).one()
-    return {
-        "count": count
-    }
+    stmt = stmt.group_by(col(Publication.year))
 
+    results = session.exec(stmt).all()
+    per_year = {}
+    total = 0
+    for year, count in results:
+        if year is None:
+            per_year["missing"] = count
+        else:
+            per_year[str(year)] = count
+        total += count
+    return {
+        "per_year": per_year,
+        "total": total,
+    }
 @app.get("/publications/citations")
 async def get_publications_citations_count(
     *, 
