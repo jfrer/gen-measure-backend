@@ -257,8 +257,9 @@ async def create_publication(*, session: Session = Depends(get_db_session), publ
             session.flush()
         db_publication.source = db_source
     #TODO: refactor, add helper method for hierarchy
-    for topic in publication.topics:
+    for topic_link in publication.topics:
         db_topic = None
+        topic = topic_link.topic
         if topic.openalex_id:
             stmt = select(Topic).where(Topic.openalex_id == topic.openalex_id)
             db_topic = session.exec(stmt).first()
@@ -299,7 +300,21 @@ async def create_publication(*, session: Session = Depends(get_db_session), publ
                         session.add(db_domain)
                         session.flush()
                     db_topicfield.domain = db_domain
-        db_publication.topics.append(db_topic)
+        
+        stmt = (
+            select(PublicationTopicLink)
+            .where(PublicationTopicLink.publication_id == db_publication.id)
+            .where(PublicationTopicLink.topic_id == db_topic.id)
+        )
+        db_publication_topic_link = session.exec(stmt).first()
+        if not db_publication_topic_link:
+            db_publication_topic_link = PublicationTopicLink(
+                publication_id=db_publication.id,
+                topic_id=db_topic.id,
+                score=topic_link.score,
+            )
+            session.add(db_publication_topic_link)
+            session.flush()
 
     for grant in publication.grants:
         db_funder = None

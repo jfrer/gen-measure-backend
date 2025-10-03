@@ -54,7 +54,7 @@ def get_cytoscape_json(G: nx.Graph):
     return nx.cytoscape_data(G)
 
 def get_graph_json(G: nx.Graph):
-    return json_graph.node_link_data(G)
+    return json_graph.node_link_data(G, edges="links")
 
 async def get_network_stats(G: nx.Graph):
     num_nodes = G.number_of_nodes()

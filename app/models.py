@@ -29,10 +29,24 @@ class PublicationAuthorLinkPublic(PublicationAuthorLinkBase):
 class PublicationAuthorLinkPublicWithAuthor(PublicationAuthorLinkPublic):
     author: "Author"
 
-class PublicationTopicLink(SQLModel, table=True):
+class PublicationTopicLinkBase(SQLModel):
     publication_id: int | None = Field(default=None, foreign_key="publication.id", primary_key=True)
     topic_id: int | None = Field(default=None, foreign_key="topic.id", primary_key=True)
+    score: float
 
+class PublicationTopicLink(PublicationTopicLinkBase, table=True):
+    publication: "Publication" = Relationship(back_populates="topic_links")
+    topic: "Topic" = Relationship(back_populates="publication_links")
+
+class PublicationTopicLinkCreateFullHierarchy(SQLModel):
+    topic: "TopicCreateFullHierarchy"
+    score: float
+
+class PublicationTopicLinkPublic(PublicationTopicLinkBase):
+    pass
+
+class PublicationTopicLinkPublicWithTopic(PublicationTopicLinkPublic):
+    topic: "Topic"
 
 class PublicationBase(SQLModel):
     openalex_id: str | None = Field(default=None, index=True, unique=True)
@@ -51,7 +65,7 @@ class Publication(PublicationBase, table=True):
 
     author_links: list["PublicationAuthorLink"] = Relationship(back_populates="publication")
     source: "Source" = Relationship(back_populates="publications")
-    topics: list["Topic"] = Relationship(back_populates="publications", link_model=PublicationTopicLink)
+    topic_links: list["PublicationTopicLink"] = Relationship(back_populates="publication")
     grants: list["Grant"] = Relationship(back_populates="publication")
 
 class PublicationCreate(PublicationBase):
@@ -60,7 +74,7 @@ class PublicationCreate(PublicationBase):
 class PublicationCreateFull(PublicationCreate):
     authors: list["PublicationAuthorLinkCreate"]
     source: "SourceCreate | None"
-    topics: list["TopicCreateFullHierarchy"]
+    topics: list["PublicationTopicLinkCreateFullHierarchy"]
     grants: list["GrantCreateWithFunder"]
 
 class PublicationAuthorLinkCreate(SQLModel):
@@ -75,7 +89,7 @@ class PublicationPublic(PublicationBase):
 class PublicationPublicFull(PublicationPublic):
     author_links: list["PublicationAuthorLinkPublicWithAuthor"] = []
     source: "SourcePublic | None" = None
-    topics: list["TopicPublic"] = []
+    topic_links: list["PublicationTopicLinkPublicWithTopic"] = []
     grants: list["GrantPublic"] = []
 
 class AuthorBase(SQLModel):
@@ -151,7 +165,7 @@ class Topic(TopicBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     subfield: "Subfield" = Relationship(back_populates="topics")
-    publications: list["Publication"] = Relationship(back_populates="topics", link_model=PublicationTopicLink)
+    publication_links: list["PublicationTopicLink"] = Relationship(back_populates="topic")
 
 
 class TopicCreate(TopicBase):
