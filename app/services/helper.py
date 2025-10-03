@@ -2,7 +2,7 @@ from sqlalchemy import ColumnElement, Select
 from sqlmodel import SQLModel, and_, col, exists, func, not_, or_, select
 from sqlalchemy.orm import aliased
 
-from app.schemas import DomainQueryParams, JoinFuncParams, YearQueryParams
+from app.schemas import DomainQueryParams, DomainQueryParamsTopicEndpoints, JoinFuncParams, YearQueryParams
 from app.models import Domain, DomainPublicWithCountFullHierarchy, Publication, PublicationAuthorLink, PublicationTopicLink, Subfield, SubfieldPublicWithCountFullHierarchy, Topic, TopicField, TopicFieldPublicWithCountFullHierarchy, TopicPublicWithCount
 
 
@@ -19,7 +19,7 @@ def get_publication_year_filter(params: YearQueryParams) -> ColumnElement[bool]:
     where_stmt = or_(year_range_expr, Publication.year == None) if include_missing_year else year_range_expr
     return where_stmt
 
-def get_domain_filter_with_joins(params: DomainQueryParams) -> tuple[list[JoinFuncParams], ColumnElement[bool] | None]:
+def get_domain_filter_with_joins(params: DomainQueryParams | DomainQueryParamsTopicEndpoints) -> tuple[list[JoinFuncParams], ColumnElement[bool] | None]:
     '''
     Returns: 
         - list of joins in order from the reference point of Publication
@@ -27,11 +27,12 @@ def get_domain_filter_with_joins(params: DomainQueryParams) -> tuple[list[JoinFu
     '''
     level = params.topic_level
     id = params.topic_level_entity_id
-    missing_only = params.missing_topics_only
-    if missing_only:
-        return [], not_(
-            exists().where(col(PublicationTopicLink.publication_id) == col(Publication.id))
-        )
+    if isinstance(params, DomainQueryParams):
+        missing_only = params.missing_topics_only
+        if missing_only:
+            return [], not_(
+                exists().where(col(PublicationTopicLink.publication_id) == col(Publication.id))
+            )
 
     if not level or not id:
         return [], None
@@ -88,7 +89,7 @@ def get_topic_with_count(topic: Topic, topic_publications_map: dict[int, set[int
     })
 
 def get_subfield_nested_with_count(subfield: Subfield, topic_publications_map: dict[int, set[int]]) -> SubfieldPublicWithCountFullHierarchy:
-    topics = [get_topic_with_count(topic, topic_publications_map) for topic in subfield.topics]
+    topics = filter(lambda topic: topic.publication_count > 0,[get_topic_with_count(topic, topic_publications_map) for topic in subfield.topics])
     publication_ids: set[int] = set()
     for topic in subfield.topics:
         publication_ids.update(topic_publications_map.get(topic.id or -1, set()))
@@ -99,7 +100,7 @@ def get_subfield_nested_with_count(subfield: Subfield, topic_publications_map: d
     })
 
 def get_field_nested_with_count(field: TopicField, topic_publications_map: dict[int, set[int]]) -> TopicFieldPublicWithCountFullHierarchy:
-    subfields = [get_subfield_nested_with_count(subfield, topic_publications_map) for subfield in field.subfields]
+    subfields = filter(lambda subfield: subfield.publication_count > 0, [get_subfield_nested_with_count(subfield, topic_publications_map) for subfield in field.subfields])
     publication_ids: set[int] = set()
     for subfield in field.subfields:
         for topic in subfield.topics:
@@ -112,7 +113,7 @@ def get_field_nested_with_count(field: TopicField, topic_publications_map: dict[
     })
 
 def get_domain_nested_with_count(domain: Domain, topic_publications_map: dict[int, set[int]]) -> DomainPublicWithCountFullHierarchy:
-    fields = [get_field_nested_with_count(field, topic_publications_map) for field in domain.topicfields]
+    fields = filter(lambda field: field.publication_count > 0, [get_field_nested_with_count(field, topic_publications_map) for field in domain.topicfields])
     publication_ids: set[int] = set()
     for field in domain.topicfields:
         for subfield in field.subfields:

@@ -13,9 +13,11 @@ class YearQueryParams(BaseModel):
     max_year: int | None = Field(default=None)
     include_missing_year: bool = Field(default=True)
 
-class DomainQueryParams(BaseModel):
+class DomainQueryParamsTopicEndpoints(BaseModel):
     topic_level: Literal["domain", "field", "subfield", "topic"] | None = Field(default=None)
     topic_level_entity_id: int | None = Field(default=None)
+
+class DomainQueryParams(DomainQueryParamsTopicEndpoints):
     missing_topics_only: bool = Field(default=False)
 
 class JoinFuncParams(NamedTuple):

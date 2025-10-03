@@ -9,7 +9,7 @@ import logging
 import time
 
 from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, SourcePublic, SourcePublicWithCount, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
-from app.schemas import DomainQueryParams, PaginationParams, YearQueryParams
+from app.schemas import DomainQueryParams, DomainQueryParamsTopicEndpoints, PaginationParams, YearQueryParams
 from app.services.helper import get_domain_filter_with_joins, get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_filter
 from app.services.network_analysis import get_graph_json, get_graph_layout, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
@@ -615,7 +615,8 @@ async def get_domains_publication_counts(
 async def get_domains_publication_counts_nested(
     *, 
     session: Session = Depends(get_db_session),
-    year_query: Annotated[YearQueryParams, Depends()], #TODO: add domain_query
+    year_query: Annotated[YearQueryParams, Depends()],
+    domain_query: Annotated[DomainQueryParamsTopicEndpoints, Depends()],
 ):
     year_filter = get_publication_year_filter(year_query) 
 
@@ -624,6 +625,12 @@ async def get_domains_publication_counts_nested(
         .join(Publication, col(Publication.id) == col(PublicationTopicLink.publication_id))
         .where(year_filter)
     )
+
+    domain_joins, domain_filter = get_domain_filter_with_joins(domain_query)
+    for domain_join in domain_joins[1:]:
+        topic_mappings_stmt = topic_mappings_stmt.join(domain_join.target, domain_join.onclause, isouter=domain_join.outer)
+    if domain_filter is not None:
+        topic_mappings_stmt = topic_mappings_stmt.where(domain_filter)
 
     topic_mappings_result = session.exec(topic_mappings_stmt).all()
     
@@ -639,4 +646,4 @@ async def get_domains_publication_counts_nested(
 
     domains = session.exec(hierarchy_stmt)
     
-    return [get_domain_nested_with_count(domain, topic_publications_map) for domain in domains]
+    return filter(lambda domain: domain.publication_count > 0, [get_domain_nested_with_count(domain, topic_publications_map) for domain in domains])
