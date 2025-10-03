@@ -10,7 +10,7 @@ import time
 
 from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, SourcePublic, SourcePublicWithCount, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
 from app.schemas import DomainQueryParams, DomainQueryParamsTopicEndpoints, PaginationParams, YearQueryParams
-from app.services.helper import get_domain_filter_with_joins, get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_filter
+from app.services.helper import get_domain_filter, get_domain_filter_with_joins, get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_filter
 from app.services.network_analysis import get_graph_json, get_graph_layout, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
 
@@ -580,6 +580,7 @@ async def get_domains_publication_counts(
     *, 
     session: Session = Depends(get_db_session),
     year_query: Annotated[YearQueryParams, Depends()],
+    domain_query: Annotated[DomainQueryParamsTopicEndpoints, Depends()],
 ):
     stmt = (
         select(Domain, func.count(func.distinct(col(PublicationTopicLink.publication_id))).label("publication_count"))
@@ -590,7 +591,8 @@ async def get_domains_publication_counts(
         .outerjoin(PublicationTopicLink, and_(PublicationTopicLink.topic_id == Topic.id))
     )
 
-    
+    if domain_query.topic_level and domain_query.topic_level_entity_id:
+        stmt = stmt.where(get_domain_filter(domain_query.topic_level, domain_query.topic_level_entity_id))
 
     if year_query.min_year is not None or year_query.max_year is not None or not year_query.include_missing_year:
         year_filter = get_publication_year_filter(year_query)

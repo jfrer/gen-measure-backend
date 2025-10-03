@@ -1,3 +1,4 @@
+from typing import Literal
 from sqlalchemy import ColumnElement, Select
 from sqlmodel import SQLModel, and_, col, exists, func, not_, or_, select
 from sqlalchemy.orm import aliased
@@ -18,6 +19,16 @@ def get_publication_year_filter(params: YearQueryParams) -> ColumnElement[bool]:
     year_range_expr = and_(*conditions)
     where_stmt = or_(year_range_expr, Publication.year == None) if include_missing_year else year_range_expr
     return where_stmt
+
+domain_level_map = {
+    "domain": col(Domain.id),
+    "field": col(TopicField.id),
+    "subfield": col(Subfield.id),
+    "topic": col(Topic.id),
+}
+
+def get_domain_filter(topic_level: Literal["domain", "field", "subfield", "topic"], id: int):
+    return domain_level_map[topic_level] == id
 
 def get_domain_filter_with_joins(params: DomainQueryParams | DomainQueryParamsTopicEndpoints) -> tuple[list[JoinFuncParams], ColumnElement[bool] | None]:
     '''
@@ -41,22 +52,14 @@ def get_domain_filter_with_joins(params: DomainQueryParams | DomainQueryParamsTo
         JoinFuncParams(target=PublicationTopicLink, onclause=col(PublicationTopicLink.publication_id) == col(Publication.id), outer=True),
         JoinFuncParams(target=Topic, onclause=col(Topic.id) == col(PublicationTopicLink.topic_id), outer=True)
     ]
-    if level == "topic":
-        return joins, col(Topic.id) == id
-    
-    joins.append(JoinFuncParams(target=Subfield, onclause=col(Subfield.id) == col(Topic.subfield_id), outer=True))
-    if level == "subfield":
-        return joins, col(Subfield.id) == id
-    
-    joins.append(JoinFuncParams(target=TopicField, onclause=col(TopicField.id) == col(Subfield.topicfield_id), outer=True))
-    if level == "field":
-        return joins, col(TopicField.id) == id
-    
-    joins.append(JoinFuncParams(target=Domain, onclause=col(Domain.id) == col(TopicField.domain_id), outer=True))
-    if level == "domain":
-        return joins, col(Domain.id) == id
+    if level != "topic":
+        joins.append(JoinFuncParams(target=Subfield, onclause=col(Subfield.id) == col(Topic.subfield_id), outer=True))
+        if level != "subfield":
+            joins.append(JoinFuncParams(target=TopicField, onclause=col(TopicField.id) == col(Subfield.topicfield_id), outer=True))
+            if level != "field":
+                joins.append(JoinFuncParams(target=Domain, onclause=col(Domain.id) == col(TopicField.domain_id), outer=True))
 
-    return [], None
+    return joins, get_domain_filter(level, id)
 
 def get_graph_edges_stmt(where_stmt: ColumnElement[bool], additional_joins: list[JoinFuncParams]):
     pa_link1 = aliased(PublicationAuthorLink)
