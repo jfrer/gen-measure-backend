@@ -11,7 +11,7 @@ import time
 from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, SourcePublic, SourcePublicWithCount, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
 from app.schemas import DomainQueryParams, PaginationParams, YearQueryParams
 from app.services.helper import get_domain_filter_with_joins, get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_filter
-from app.services.network_analysis import get_cytoscape_json, get_network_stats, get_graph_from_edges_and_nodes
+from app.services.network_analysis import get_graph_json, get_graph_layout, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
 
 
@@ -400,7 +400,7 @@ async def get_network_analysis_statistics(
 
     graph_time = time.time()
     #density, average clustering, overall clustering, diameter
-    stats = get_network_stats(graph)
+    stats = await get_network_stats(graph)
     stats_time = time.time()
     logger.error(f"DB: {db_time - start_time}")
     logger.error(f"Graph: {graph_time - db_time}")
@@ -437,10 +437,11 @@ async def get_network_analysis_graph(
     db_time = time.time()
 
     graph = get_graph_from_edges_and_nodes(edges, list(authors))
+    graph = await get_graph_layout(graph)
 
     graph_time = time.time()
     
-    json = get_cytoscape_json(graph)
+    json = get_graph_json(graph)
 
     json_time = time.time()
     logger.error(f"DB: {db_time - start_time}")

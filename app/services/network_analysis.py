@@ -1,8 +1,10 @@
+import asyncio
 import itertools
 from collections import defaultdict
 from typing import cast
 import networkx as nx
 from networkx.classes.reportviews import DegreeView
+from networkx.readwrite import json_graph
 
 from app.models import Publication, Author
 
@@ -41,15 +43,25 @@ def get_graph_from_edges_and_nodes(edges, authors: list[Author]) -> nx.Graph:
         G.add_edge(str(a1), str(a2), weight = weight)
     return G
 
+async def get_graph_layout(G: nx.Graph):
+    pos = await asyncio.to_thread(nx.spring_layout, G, seed=42)
+    for n, (x, y) in pos.items():
+        G.nodes[n]["x"] = float(x)
+        G.nodes[n]["y"] = float(y)
+    return G
+
 def get_cytoscape_json(G: nx.Graph):
     return nx.cytoscape_data(G)
 
-def get_network_stats(G: nx.Graph):
+def get_graph_json(G: nx.Graph):
+    return json_graph.node_link_data(G)
+
+async def get_network_stats(G: nx.Graph):
     num_nodes = G.number_of_nodes()
     largest_connected_subgraph = G.subgraph(max(nx.connected_components(G), key=len)) if (num_nodes > 1) else None
     density = nx.density(G) if num_nodes > 0 else 0
     avg_clustering = nx.approximation.average_clustering(G, trials=1000) if num_nodes > 0 else 0
-    transitivity = faster_transitivity(G) if num_nodes > 0 else 0
+    transitivity = await asyncio.to_thread(faster_transitivity, G) if num_nodes > 0 else 0
     diameter = nx.approximation.diameter(largest_connected_subgraph) if largest_connected_subgraph else 0
     return {
         "density": density,
