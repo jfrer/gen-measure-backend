@@ -8,8 +8,8 @@ class AuthorPublicationInstitutionLink(SQLModel, table=True):
     institution_id: int | None = Field(default=None, foreign_key="institution.id", primary_key=True)
 
 class PublicationAuthorLinkBase(SQLModel):
-    publication_id: int | None = Field(default=None, foreign_key="publication.id")
-    author_id: int | None = Field(default=None, foreign_key="author.id")
+    publication_id: int | None = Field(default=None, foreign_key="publication.id", index=True)
+    author_id: int | None = Field(default=None, foreign_key="author.id", index=True)
     author_affilations_raw: list[str] = Field(sa_column=Column(JSON))
     author_position: str #possibly update to enum
 
@@ -30,8 +30,8 @@ class PublicationAuthorLinkPublicWithAuthor(PublicationAuthorLinkPublic):
     author: "Author"
 
 class PublicationTopicLinkBase(SQLModel):
-    publication_id: int | None = Field(default=None, foreign_key="publication.id", primary_key=True)
-    topic_id: int | None = Field(default=None, foreign_key="topic.id", primary_key=True)
+    publication_id: int | None = Field(default=None, foreign_key="publication.id", primary_key=True, index=True)
+    topic_id: int | None = Field(default=None, foreign_key="topic.id", primary_key=True, index=True)
     score: float
 
 class PublicationTopicLink(PublicationTopicLinkBase, table=True):
@@ -114,6 +114,11 @@ class AuthorPublicWithPublications(AuthorPublic):
 
 class AuthorPublicWithPublicationLinks(AuthorPublic):
     publication_links: list["PublicationAuthorLink"] = []
+
+class AuthorPublicNetwork(AuthorPublic):
+    publication_count: int
+    primary_subfield_id: int | None
+    primary_subfield_name: str | None
 
 class InstitutionBase(SQLModel):
     openalex_id: str | None = Field(default=None, index=True, unique=True)

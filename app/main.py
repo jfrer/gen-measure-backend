@@ -8,9 +8,9 @@ from sqlalchemy.orm import aliased, selectinload
 import logging
 import time
 
-from app.models import Author, AuthorPublic, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, SourcePublic, SourcePublicWithCount, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
+from app.models import Author, AuthorPublic, AuthorPublicNetwork, AuthorPublicWithPublicationLinks, Domain, DomainPublicWithCount, DomainPublicWithCountFullHierarchy, Funder, Grant, Institution, Publication, PublicationAuthorLink, PublicationCreateFull, PublicationPublic, PublicationPublicFull, PublicationTopicLink, Source, SourcePublic, SourcePublicWithCount, Subfield, SubfieldPublicWithCount, Topic, TopicField, TopicFieldPublicWithCount, TopicPublicWithCount
 from app.schemas import DomainQueryParams, DomainQueryParamsTopicEndpoints, PaginationParams, YearQueryParams
-from app.services.helper import get_domain_filter, get_domain_filter_with_joins, get_domain_nested_with_count, get_graph_edges_stmt, get_publication_year_filter
+from app.services.helper import get_domain_filter, get_domain_filter_with_joins, get_domain_nested_with_count, get_graph_authors_stmt, get_graph_edges_stmt, get_publication_year_filter
 from app.services.network_analysis import get_graph_json, get_graph_layout, get_network_stats, get_graph_from_edges_and_nodes
 from .database import create_db_and_tables, get_db_session
 
@@ -441,14 +441,22 @@ async def get_network_analysis_graph(
     edge_stmt = get_graph_edges_stmt(filter, domain_joins)
     edges = session.exec(edge_stmt).all()
 
-    author_ids = set()
+    author_ids = set[int]()
     for a1, a2, _ in edges:
         author_ids.add(a1)
         author_ids.add(a2)
     
-    author_stmt = select(Author).where(col(Author.id).in_(author_ids))
-    authors = session.exec(author_stmt).all()
+    author_stmt = get_graph_authors_stmt(author_ids)
+    author_results = session.exec(author_stmt).all()
 
+    authors = [
+        AuthorPublicNetwork(
+            **author.model_dump(),
+            publication_count=pub_count,
+            primary_subfield_id=primary_subfield_id,
+            primary_subfield_name=primary_subfield_name,
+        ) for author, pub_count, primary_subfield_id, primary_subfield_name in author_results
+    ]
     db_time = time.time()
 
     graph = get_graph_from_edges_and_nodes(edges, list(authors))

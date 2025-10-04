@@ -6,7 +6,7 @@ import networkx as nx
 from networkx.classes.reportviews import DegreeView
 from networkx.readwrite import json_graph
 
-from app.models import Publication, Author
+from app.models import AuthorPublicNetwork, Publication, Author
 
 def get_graph(publications: list[Publication], label_nodes=True) -> nx.Graph:
     G = nx.Graph()
@@ -29,16 +29,21 @@ def get_graph(publications: list[Publication], label_nodes=True) -> nx.Graph:
         G.add_edge(str(author_1_id), str(author_2_id), weight=weight)
     return G
 
-def get_graph_from_edges_and_nodes(edges, authors: list[Author]) -> nx.Graph:
+def get_graph_from_edges_and_nodes(edges, authors: list[AuthorPublicNetwork] | list[Author]) -> nx.Graph:
     G = nx.Graph()
     
     for author in authors:
-        G.add_node(
-            str(author.id),
-            label = author.display_name,
-            orcid = author.orcid,
-            openalex_id = author.openalex_id
-        )
+        node = {
+            "label": author.display_name,
+            "orcid": author.orcid,
+            "openalex_id": author.openalex_id,
+        }
+        if isinstance(author, AuthorPublicNetwork):
+            node["publication_count"] = author.publication_count
+            node["primary_subfield_id"] = author.primary_subfield_id
+            node["primary_subfield_name"] = author.primary_subfield_name
+        G.add_node(str(author.id), **node)
+
     for a1, a2, weight in edges:
         G.add_edge(str(a1), str(a2), weight = weight)
     return G

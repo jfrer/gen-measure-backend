@@ -4,7 +4,7 @@ from sqlmodel import SQLModel, and_, col, exists, func, not_, or_, select
 from sqlalchemy.orm import aliased
 
 from app.schemas import DomainQueryParams, DomainQueryParamsTopicEndpoints, JoinFuncParams, YearQueryParams
-from app.models import Domain, DomainPublicWithCountFullHierarchy, Publication, PublicationAuthorLink, PublicationTopicLink, Subfield, SubfieldPublicWithCountFullHierarchy, Topic, TopicField, TopicFieldPublicWithCountFullHierarchy, TopicPublicWithCount
+from app.models import Author, Domain, DomainPublicWithCountFullHierarchy, Publication, PublicationAuthorLink, PublicationTopicLink, Subfield, SubfieldPublicWithCountFullHierarchy, Topic, TopicField, TopicFieldPublicWithCountFullHierarchy, TopicPublicWithCount
 
 
 def get_publication_year_filter(params: YearQueryParams) -> ColumnElement[bool]:
@@ -71,7 +71,7 @@ def get_graph_edges_stmt(where_stmt: ColumnElement[bool], additional_joins: list
             func.count(func.distinct(col(pa_link1.publication_id))).label("weight")
         )
         .join(pa_link2, and_((pa_link1.publication_id == pa_link2.publication_id), (col(pa_link1.author_id) < col(pa_link2.author_id))))
-        .join(Publication, and_(Publication.id == pa_link1.publication_id))
+        .join(Publication, col(Publication.id) == col(pa_link1.publication_id))
 
     )
     for add_join in additional_joins:
@@ -83,6 +83,75 @@ def get_graph_edges_stmt(where_stmt: ColumnElement[bool], additional_joins: list
     )
 
     return edge_stmt
+
+def get_graph_authors_stmt(author_ids: set[int]):
+    pub_counts = (
+        select(
+            col(PublicationAuthorLink.author_id).label("author_id"),
+            func.count(func.distinct(PublicationAuthorLink.publication_id)).label("pub_count")
+        )
+        .where(col(PublicationAuthorLink.author_id).in_(author_ids))
+        .group_by(col(PublicationAuthorLink.author_id))
+        .cte("pub_counts")
+    )
+
+    author_subfield_sum = (
+        select(
+            col(PublicationAuthorLink.author_id).label("author_id"),
+            col(Subfield.id).label("subfield_id"),
+            func.sum(PublicationTopicLink.score).label("total_score")
+        )
+        .outerjoin(
+            PublicationTopicLink,
+            col(PublicationTopicLink.publication_id) == col(PublicationAuthorLink.publication_id)
+        )
+        .outerjoin(Topic, col(Topic.id) == col(PublicationTopicLink.topic_id))
+        .outerjoin(Subfield, col(Subfield.id) == col(Topic.subfield_id))
+        .where(col(PublicationAuthorLink.author_id).in_(author_ids))
+        .group_by(col(PublicationAuthorLink.author_id), col(Subfield.id))
+        .cte("author_subfield_sum")
+    )
+
+    ranked = (
+        select(
+            author_subfield_sum.c.author_id,
+            author_subfield_sum.c.subfield_id,
+            func.row_number().over(
+                partition_by=author_subfield_sum.c.author_id,
+                order_by=author_subfield_sum.c.total_score.desc().nulls_last()
+            ).label("rank")
+        ).cte("ranked")
+    )
+
+    top_subfields = (
+        select(
+            ranked.c.author_id,
+            ranked.c.subfield_id.label("primary_subfield_id")
+        ).where(ranked.c.rank == 1)
+        .cte("top_subfields")
+    )
+
+    top_subfields_with_names = (
+        select(
+            top_subfields.c.author_id,
+            top_subfields.c.primary_subfield_id,
+            col(Subfield.display_name).label("primary_subfield_name"),
+        )
+        .outerjoin(Subfield, col(Subfield.id) == top_subfields.c.primary_subfield_id)
+        .cte("top_subfields_with_names")
+    )
+
+    return (
+        select(
+            Author,
+            pub_counts.c.pub_count,
+            top_subfields_with_names.c.primary_subfield_id,
+            top_subfields_with_names.c.primary_subfield_name,
+        )
+        .outerjoin(pub_counts, pub_counts.c.author_id == Author.id)
+        .outerjoin(top_subfields_with_names, top_subfields_with_names.c.author_id == Author.id)
+        .where(col(Author.id).in_(author_ids))
+    )
 
 def get_topic_with_count(topic: Topic, topic_publications_map: dict[int, set[int]]) -> TopicPublicWithCount:
     publication_ids = topic_publications_map.get(topic.id or -1, set())
