@@ -35,7 +35,6 @@ async def get_graph_layout(G: ig.Graph) -> ig.Graph:
     """Compute a spring (Fruchterman–Reingold) layout asynchronously."""
     layout = await asyncio.to_thread(G.layout_fruchterman_reingold)
     coords = np.array(layout.coords)
-    coords = coords / coords.std(axis=0) * 100
 
     G.vs["x"], G.vs["y"] = coords[:, 0], coords[:, 1]
     return G
