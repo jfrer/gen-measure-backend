@@ -38,8 +38,6 @@ async def get_graph_layout(G: ig.Graph) -> ig.Graph:
     coords = coords / coords.std(axis=0) * 100
 
     G.vs["x"], G.vs["y"] = coords[:, 0], coords[:, 1]
-    #G.vs["x"] = [float(x) for x, _ in coords]
-    #G.vs["y"] = [float(y) for _, y in coords]
     return G
 
 
