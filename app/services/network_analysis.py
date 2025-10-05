@@ -5,6 +5,7 @@ from typing import cast
 import networkx as nx
 from networkx.classes.reportviews import DegreeView
 from networkx.readwrite import json_graph
+import math
 
 from app.models import AuthorPublicNetwork, Publication, Author
 
@@ -49,7 +50,7 @@ def get_graph_from_edges_and_nodes(edges, authors: list[AuthorPublicNetwork] | l
     return G
 
 async def get_graph_layout(G: nx.Graph):
-    pos = await asyncio.to_thread(nx.spring_layout, G, seed=42)
+    pos = await asyncio.to_thread(nx.spring_layout, G, k=(2 * (1/math.sqrt(G.number_of_nodes()))), seed=42, gravity=0.8)
     for n, (x, y) in pos.items():
         G.nodes[n]["x"] = float(x)
         G.nodes[n]["y"] = float(y)
