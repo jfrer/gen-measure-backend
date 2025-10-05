@@ -26,6 +26,9 @@ class PublicationAuthorLink(PublicationAuthorLinkBase, table=True):
 class PublicationAuthorLinkPublic(PublicationAuthorLinkBase):
     id: int
 
+class PublicationAutorLinkPublicWithAffiliations(PublicationAuthorLinkPublic):
+    author_affiliations: list["InstitutionPublic"] = []
+
 class PublicationAuthorLinkPublicWithAuthor(PublicationAuthorLinkPublic):
     author: "Author"
 
@@ -113,7 +116,7 @@ class AuthorPublicWithPublications(AuthorPublic):
     publications: list["PublicationPublic"] = []
 
 class AuthorPublicWithPublicationLinks(AuthorPublic):
-    publication_links: list["PublicationAuthorLink"] = []
+    publication_links: list["PublicationAutorLinkPublicWithAffiliations"] = []
 
 class AuthorPublicNetwork(AuthorPublic):
     publication_count: int

@@ -38,6 +38,13 @@ logger = logging.getLogger(__name__)
 async def ping():
     return { "message": "Hello world" }
 
+@app.get("/author/{id}", response_model=AuthorPublicWithPublicationLinks)
+async def get_author_by_id(id: int, session: Session = Depends(get_db_session)):
+    db_author = session.get(Author, id)
+    if not db_author:
+        raise HTTPException(status_code=404, detail="Author not found")
+    return db_author
+
 @app.get("/author/orcid", response_model=AuthorPublicWithPublicationLinks)
 async def get_author_by_ORCID(orc_id: str, session: Session = Depends(get_db_session)):
     db_author = session.exec(select(Author).where(Author.orcid == orc_id)).first()
