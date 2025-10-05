@@ -460,16 +460,20 @@ async def get_network_analysis_graph(
     db_time = time.time()
 
     graph = get_graph_from_edges_and_nodes(edges, list(authors))
-    graph = await get_graph_layout(graph)
 
     graph_time = time.time()
+    
+    graph = await get_graph_layout(graph)
+
+    layout_time = time.time()
     
     json = get_graph_json(graph)
 
     json_time = time.time()
     logger.error(f"DB: {db_time - start_time}")
     logger.error(f"Graph: {graph_time - db_time}")
-    logger.error(f"JSON: {json_time - graph_time}")
+    logger.error(f"Layout: {layout_time - graph_time}")
+    logger.error(f"JSON: {json_time - layout_time}")
     return json
 
 @app.get("/coauthorships/publications", response_model=list[Publication])
