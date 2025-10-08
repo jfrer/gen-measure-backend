@@ -1,10 +1,15 @@
 import asyncio
+import logging
+import math
+import random
+import time
 import igraph as ig
 from typing import Any
 import numpy as np
 
 from app.models import AuthorPublicNetwork, Author
 
+logger = logging.getLogger(__name__)
 
 def get_graph_from_edges_and_nodes(edges, authors: list[AuthorPublicNetwork] | list[Author]) -> ig.Graph:
     """Build igraph.Graph from edges and Author objects."""
@@ -61,14 +66,26 @@ async def get_network_stats(G: ig.Graph) -> dict[str, float]:
     if G.vcount() == 0:
         return {"density": 0, "avg_clustering": 0, "transitivity": 0, "diameter": 0}
 
+    start_time = time.time()
     density = G.density()
+    density_time = time.time()
     avg_clustering = await asyncio.to_thread(G.transitivity_avglocal_undirected)
+    avg_clustering_time = time.time()
     transitivity = await asyncio.to_thread(G.transitivity_undirected)
+    transitivity_time = time.time()
 
     # For disconnected graphs, diameter() may fail; use largest component
     largest = max(G.clusters(), key=len)
     sub = G.induced_subgraph(largest)
-    diameter = await asyncio.to_thread(sub.diameter)
+    subgraph_time = time.time()
+    diameter = await asyncio.to_thread(pseudo_diameter_adaptive, sub)
+    diameter_time = time.time()
+
+    logger.error(f"Density: {density_time - start_time}")
+    logger.error(f"Avg Clustering: {avg_clustering_time - density_time}")
+    logger.error(f"Transitivity: {transitivity_time - avg_clustering_time}")
+    logger.error(f"Subgraph: { subgraph_time - transitivity_time }")
+    logger.error(f"Diameter: { diameter_time - subgraph_time}")
 
     return {
         "density": density,
@@ -76,3 +93,41 @@ async def get_network_stats(G: ig.Graph) -> dict[str, float]:
         "transitivity": transitivity,
         "diameter": diameter,
     }
+
+
+def pseudo_diameter(G: ig.Graph, samples: int = 30, seed: int = 42) -> int:
+    """Approximate diameter using BFS sampling (pseudo-diameter algorithm)."""
+    if G.vcount() == 0:
+        return 0
+
+    rng = random.Random(seed)
+    vertices = list(range(G.vcount()))
+    start_vertices = rng.sample(vertices, min(samples, G.vcount()))
+    best_diameter = 0
+
+    for start in start_vertices:
+        # Compute shortest paths from 'start'
+        dist = G.distances(source=start)[0]
+        finite = [d for d in dist if math.isfinite(d)]
+        if not finite:
+            continue
+        farthest = max(finite)
+        best_diameter = max(best_diameter, farthest)
+
+        # Optional: run again from farthest node to refine
+        farthest_idx = dist.index(farthest)
+        dist2 = G.distances(source=farthest_idx)[0]
+        finite2 = [d for d in dist2 if math.isfinite(d)]
+        if finite2:
+            best_diameter = max(best_diameter, max(finite2))
+
+    return int(best_diameter)
+
+def pseudo_diameter_adaptive(G, base_samples=10, refine_samples=10):
+    diam = pseudo_diameter(G, samples=base_samples)
+    # re-sample from nodes near previous farthest distance
+    fringe_nodes = [v.index for v in G.vs if G.degree(v) == 1]
+    if len(fringe_nodes) > 0:
+        extra = pseudo_diameter(G, samples=min(refine_samples, len(fringe_nodes)))
+        diam = max(diam, extra)
+    return diam
