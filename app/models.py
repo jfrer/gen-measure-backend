@@ -138,6 +138,9 @@ class InstitutionCreate(InstitutionBase):
 class InstitutionPublic(InstitutionBase):
     id: int
 
+class InstitutionPublicFull(InstitutionPublic):
+    author_publications_links: list["PublicationAuthorLinkPublic"]
+
 class SourceBase(SQLModel):
     openalex_id: str | None = Field(default=None, index=True, unique=True)
     display_name: str
