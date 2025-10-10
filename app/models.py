@@ -138,6 +138,10 @@ class InstitutionCreate(InstitutionBase):
 class InstitutionPublic(InstitutionBase):
     id: int
 
+class InstitutionPublicWithCounts(InstitutionPublic):
+    publication_count: int
+    author_count: int
+
 class InstitutionPublicFull(InstitutionPublic):
     author_publications_links: list["PublicationAuthorLinkPublic"]
 
