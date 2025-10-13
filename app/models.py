@@ -1,7 +1,9 @@
 import datetime
 from sqlalchemy import UniqueConstraint
 from sqlalchemy.orm import Mapped
-from sqlmodel import JSON, Column, SQLModel, Field, Relationship
+from sqlmodel import JSON, CheckConstraint, Column, Enum, SQLModel, Field, Relationship
+
+from app.enums import get_enum_values, DataUsageRequestType, WorkshopType, PresentationType, MedicalGuidelineLevel, MediaResonanceClassification
 
 class AuthorPublicationInstitutionLink(SQLModel, table=True):
     author_publication_id: int | None = Field(default=None, foreign_key="publicationauthorlink.id", primary_key=True)
@@ -70,6 +72,7 @@ class Publication(PublicationBase, table=True):
     source: "Source" = Relationship(back_populates="publications")
     topic_links: list["PublicationTopicLink"] = Relationship(back_populates="publication")
     grants: list["Grant"] = Relationship(back_populates="publication")
+    medical_guideline_citations: list["MedicalGuideline"] = Relationship(back_populates="num_publications")
 
 class PublicationCreate(PublicationBase):
     pass
@@ -130,6 +133,7 @@ class InstitutionBase(SQLModel):
 class Institution(InstitutionBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
+    affiliated_num_partners: list["NUMPartner"] = Relationship(back_populates="affiliated_institutions")
     author_publications_links: list["PublicationAuthorLink"] = Relationship(back_populates="author_affiliations", link_model=AuthorPublicationInstitutionLink)
 
 class InstitutionCreate(InstitutionBase):
@@ -293,3 +297,208 @@ class GrantCreateWithFunder(GrantBase):
 
 class GrantPublic(GrantBase):
     id: int
+
+# --- Mock Models ---
+
+class SupportRequestBase(SQLModel):
+    timestamp_utc: datetime.datetime
+    tags: list[str] = Field(sa_column=Column(JSON))
+
+class SupportRequest(SupportRequestBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    statuses: list["SupportRequestStatus"] = Relationship(back_populates="support_request")
+    feedback: "SupportRequestFeedback | None" = Relationship(back_populates="support_request")
+
+class SupportRequestStatusBase(SQLModel):
+    timestamp_utc: datetime.datetime
+    status: str
+    is_closing: bool 
+    support_request_id: int | None = Field(default=None, foreign_key="supportrequest.id")
+
+class SupportRequestStatus(SupportRequestStatusBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    
+    support_request: "SupportRequest | None" = Relationship(back_populates="statuses")
+
+class SupportRequestFeedbackBase(SQLModel):
+    support_request_id: int | None = Field(default=None, foreign_key="supportrequest.id")
+    rating: int = Field(sa_column_args=(CheckConstraint("rating>0"), CheckConstraint("rating<=5")))
+
+class SupportRequestFeedback(SupportRequestFeedbackBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    support_request: "SupportRequest" = Relationship(back_populates="feedback")
+
+class DataUsageRequestBase(SQLModel):
+    applicant_id: int | None = Field(default=None, foreign_key="user.id")
+    project_id: int | None = Field(default=None, foreign_key="project.id")
+
+class DataUsageRequest(DataUsageRequestBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    applicant: "User | None" = Relationship(back_populates="data_usage_requests")
+    project: "Project | None" = Relationship(back_populates="data_usage_requests")
+    statuses: list["DataUsageRequestStatus"] = Relationship(back_populates="request")
+
+class DataUsageRequestStatusBase(SQLModel):
+    request_id: int | None = Field(default=None, foreign_key="datausagerequest.id")
+    timestamp_utc: datetime.datetime
+    type: DataUsageRequestType = Field(sa_column=Column(Enum(DataUsageRequestType, values_callable=get_enum_values)))
+
+class DataUsageRequestStatus(DataUsageRequestBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    request: "DataUsageRequest" = Relationship(back_populates="statuses")
+    responses: list["DataUsageResponse"] = Relationship(back_populates="request_status")
+
+class DataUsageResponseBase(SQLModel):
+    timestamp_utc: datetime.datetime
+    approved: bool
+    num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id")
+    request_status_id: int | None = Field(default=None, foreign_key='datausagerequeststatus.id')
+
+class DataUsageResponse(DataUsageResponseBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    num_partner: "NUMPartner" = Relationship(back_populates="data_usage_responses")
+    request_status: "DataUsageRequestStatus" = Relationship(back_populates="responses")
+
+class DataDepositRequestBase(SQLModel):
+    timestamp_utc: datetime.datetime
+    project_id: int | None = Field(default=None, foreign_key="project.id")
+
+class DataDepositRequest(DataDepositRequestBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    project: "Project" = Relationship(back_populates="data_deposit_requests")
+    response: "DataDepositResponse | None" = Relationship(back_populates="deposit_request")
+
+class DataDepositResponseBase(SQLModel):
+    timestamp_utc: datetime.datetime
+    deposit_request_id: int | None = Field(default=None, foreign_key="datadepositrequest.id")
+    approved: bool
+
+class DataDepositResponse(DataDepositResponseBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    deposit_request: "DataDepositRequest" = Relationship(back_populates="response")
+
+class ProjectBase(SQLModel):
+    start_date: datetime.datetime
+    end_date: datetime.datetime | None = Field(default=None)
+    title: str
+    subject: str
+    keywords: list[str] = Field(sa_column=Column(JSON))
+
+class Project(ProjectBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    num_partner: list["NUMPartner"] = Relationship(back_populates="projects")
+    data_usage_requests: list["DataUsageRequest"] = Relationship(back_populates="project")
+    data_deposit_requests: list["DataDepositRequest"] = Relationship(back_populates="project")
+
+class ProjectCreate(ProjectBase):
+    pass
+
+class ProjectCreateWithNUMPartners(ProjectCreate):
+    num_partner: list["NUMPartnerCreate"] = []
+
+class ProjectPublic(ProjectBase):
+    id: int
+
+class ProjectPublicWithNUMPartners(ProjectPublic):
+    num_partner: list["NUMPartner"] = []
+
+class NUMPartnerBase(SQLModel):
+    display_name: str = Field(unique=True)
+
+class NUMPartner(NUMPartnerBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    affiliated_institutions: list["Institution"] = Relationship(back_populates="affiliated_num_partners")
+    projects: list["Project"] = Relationship(back_populates="num_partner")
+    data_usage_responses: list["DataUsageResponse"] = Relationship(back_populates="num_partner")
+    members: list["User"] = Relationship(back_populates="affiliations")
+
+class NUMPartnerCreate(NUMPartnerBase):
+    pass
+
+class WorkshopBase(SQLModel):
+    participant_count: int
+    type: WorkshopType = Field(sa_column=Column(Enum(WorkshopType, values_callable=get_enum_values)))
+
+class Workshop(WorkshopBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+class UserBase(SQLModel):
+    external_id: str = Field(unique=True, index=True)
+
+class User(UserBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    login_logs: list["UserLoginLog"] = Relationship(back_populates="user")
+    affilations: list["NUMPartner"] = Relationship(back_populates="members")
+    data_usage_requests: list["DataUsageRequest"] = Relationship(back_populates="applicant")
+
+class UserLoginLogBase(SQLModel):
+    date: datetime.date = Field(unique=True)
+    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+
+class UserLoginLog(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    user: "User" = Relationship(back_populates="login_logs")
+
+class PresentationBase(SQLModel):
+    date: datetime.date
+    viewer_count: int | None = Field(default=None)
+    type: PresentationType = Field(sa_column=Column(Enum(PresentationType, values_callable=get_enum_values)))
+
+class Presentation(PresentationBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+class MedicalGuidelineBase(SQLModel):
+    awmf_register_no: str = Field(unique=True, index=True)
+    version: str
+    last_edit: datetime.date
+    valid_until: datetime.date
+    level: MedicalGuidelineLevel = Field(sa_column=Column(Enum(MedicalGuidelineLevel, values_callable=get_enum_values)))
+    citations_count: int
+    
+class MedicalGuideline(MedicalGuidelineBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    num_publications: list["Publication"] = Relationship(back_populates="medical_guideline_citations")
+
+class MessageCountBase(SQLModel):
+    date: datetime.date
+    count: int
+
+class MessageCount(MessageCountBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+class MediaResonanceBase(SQLModel):
+    data: datetime.date
+    topic: str
+    media_type: str
+    classification: MediaResonanceClassification = Field(sa_column=Column(Enum(MediaResonanceClassification, values_callable=get_enum_values)))
+
+class MediaResonance(MediaResonanceBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+class GovernanceUpdateBase(SQLModel):
+    timestamp_utc: datetime.datetime
+    description: str
+    incident_id: int | None = Field(default=None, foreign_key="governanceincident.id")
+
+class GovernanceUpdate(GovernanceUpdateBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+class GovernanceIncidentBase(SQLModel):
+    timestamp_utc: datetime.date
+    description: str
+
+class GovernanceIncident(GovernanceIncidentBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+

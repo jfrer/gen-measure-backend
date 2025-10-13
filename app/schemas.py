@@ -3,6 +3,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import ColumnElement
 from sqlmodel import SQLModel
 
+from app.enums import DataUsageRequestType
+
 class PaginationParams(BaseModel):
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=100, ge=1, le=100)
@@ -24,3 +26,23 @@ class JoinFuncParams(NamedTuple):
     target: type[SQLModel]
     onclause: ColumnElement[bool]
     outer: bool = False
+
+class NUMPartnerMetrics(BaseModel):
+    num_partner_id: int
+    avg_response_days: float
+    min_response_days: float
+    max_response_days: float
+    response_count: int
+
+class DataUsageRequestTypeMetrics(BaseModel):
+    type: DataUsageRequestType
+    num_partners: list[NUMPartnerMetrics]
+
+class TimeMetrics(BaseModel):
+    year: int
+    month: int | None = None
+    day: int | None = None
+    request_types: list[DataUsageRequestTypeMetrics]
+
+class DataUsageMetricsResponse(BaseModel):
+    data: list[TimeMetrics]

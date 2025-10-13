@@ -89,3 +89,5 @@ async def get_institution(id: int, session: Session = Depends(get_db_session)):
     if not db_institution:
         raise HTTPException(status_code=404, detail="Institution not found")
     return db_institution
+
+#TODO NUMPartner here
