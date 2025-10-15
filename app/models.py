@@ -53,6 +53,14 @@ class PublicationTopicLinkPublic(PublicationTopicLinkBase):
 class PublicationTopicLinkPublicWithTopic(PublicationTopicLinkPublic):
     topic: "Topic"
 
+class PublicationMedicalGuidelineLink(SQLModel, table=True):
+    publication_id: int | None = Field(default=None, foreign_key="publication.id", primary_key=True)
+    medical_guideline_id: int | None = Field(default=None, foreign_key="medicalguideline.id", primary_key=True)
+
+class InstitutionNUMPartnerLink(SQLModel, table=True):
+    institution_id: int | None = Field(default=None, foreign_key="institution.id", primary_key=True)
+    num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id", primary_key=True)
+
 class PublicationBase(SQLModel):
     openalex_id: str | None = Field(default=None, index=True, unique=True)
     year: int | None = Field(default=None, index=True)
@@ -72,7 +80,7 @@ class Publication(PublicationBase, table=True):
     source: "Source" = Relationship(back_populates="publications")
     topic_links: list["PublicationTopicLink"] = Relationship(back_populates="publication")
     grants: list["Grant"] = Relationship(back_populates="publication")
-    medical_guideline_citations: list["MedicalGuideline"] = Relationship(back_populates="num_publications")
+    medical_guideline_citations: list["MedicalGuideline"] = Relationship(back_populates="num_publications", link_model=PublicationMedicalGuidelineLink)
 
 class PublicationCreate(PublicationBase):
     pass
@@ -133,7 +141,7 @@ class InstitutionBase(SQLModel):
 class Institution(InstitutionBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
-    affiliated_num_partners: list["NUMPartner"] = Relationship(back_populates="affiliated_institutions")
+    affiliated_num_partners: list["NUMPartner"] = Relationship(back_populates="affiliated_institutions", link_model=InstitutionNUMPartnerLink)
     author_publications_links: list["PublicationAuthorLink"] = Relationship(back_populates="author_affiliations", link_model=AuthorPublicationInstitutionLink)
 
 class InstitutionCreate(InstitutionBase):
@@ -299,6 +307,14 @@ class GrantPublic(GrantBase):
     id: int
 
 # --- Mock Models ---
+class ProjectNUMPartnerLink(SQLModel, table=True):
+    project_id: int | None = Field(default=None, foreign_key="project.id", primary_key=True)
+    num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id", primary_key=True)
+
+class UserNUMPartnerLink(SQLModel, table=True):
+    user_id: int | None = Field(default=None, foreign_key="user.id", primary_key=True)
+    num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id", primary_key=True)
+
 
 class SupportRequestBase(SQLModel):
     timestamp_utc: datetime.datetime
@@ -308,7 +324,7 @@ class SupportRequest(SupportRequestBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     statuses: list["SupportRequestStatus"] = Relationship(back_populates="support_request")
-    feedback: "SupportRequestFeedback | None" = Relationship(back_populates="support_request")
+    feedback: "SupportRequestFeedback" = Relationship(back_populates="support_request", sa_relationship_kwargs={'uselist': False})
 
 class SupportRequestStatusBase(SQLModel):
     timestamp_utc: datetime.datetime
@@ -319,7 +335,7 @@ class SupportRequestStatusBase(SQLModel):
 class SupportRequestStatus(SupportRequestStatusBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
     
-    support_request: "SupportRequest | None" = Relationship(back_populates="statuses")
+    support_request: "SupportRequest" = Relationship(back_populates="statuses")
 
 class SupportRequestFeedbackBase(SQLModel):
     support_request_id: int | None = Field(default=None, foreign_key="supportrequest.id")
@@ -337,8 +353,8 @@ class DataUsageRequestBase(SQLModel):
 class DataUsageRequest(DataUsageRequestBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
-    applicant: "User | None" = Relationship(back_populates="data_usage_requests")
-    project: "Project | None" = Relationship(back_populates="data_usage_requests")
+    applicant: "User" = Relationship(back_populates="data_usage_requests")
+    project: "Project" = Relationship(back_populates="data_usage_requests")
     statuses: list["DataUsageRequestStatus"] = Relationship(back_populates="request")
 
 class DataUsageRequestStatusBase(SQLModel):
@@ -346,7 +362,7 @@ class DataUsageRequestStatusBase(SQLModel):
     timestamp_utc: datetime.datetime
     type: DataUsageRequestType = Field(sa_column=Column(Enum(DataUsageRequestType, values_callable=get_enum_values)))
 
-class DataUsageRequestStatus(DataUsageRequestBase, table=True):
+class DataUsageRequestStatus(DataUsageRequestStatusBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     request: "DataUsageRequest" = Relationship(back_populates="statuses")
@@ -356,7 +372,7 @@ class DataUsageResponseBase(SQLModel):
     timestamp_utc: datetime.datetime
     approved: bool
     num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id")
-    request_status_id: int | None = Field(default=None, foreign_key='datausagerequeststatus.id')
+    request_status_id: int | None = Field(default=None, foreign_key="datausagerequeststatus.id")
 
 class DataUsageResponse(DataUsageResponseBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -367,12 +383,14 @@ class DataUsageResponse(DataUsageResponseBase, table=True):
 class DataDepositRequestBase(SQLModel):
     timestamp_utc: datetime.datetime
     project_id: int | None = Field(default=None, foreign_key="project.id")
+    depositor_id: int | None = Field(default=None, foreign_key="user.id")
 
 class DataDepositRequest(DataDepositRequestBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
+    depositor: "User" = Relationship(back_populates="data_deposit_requests")
     project: "Project" = Relationship(back_populates="data_deposit_requests")
-    response: "DataDepositResponse | None" = Relationship(back_populates="deposit_request")
+    response: "DataDepositResponse" = Relationship(back_populates="deposit_request")
 
 class DataDepositResponseBase(SQLModel):
     timestamp_utc: datetime.datetime
@@ -394,7 +412,7 @@ class ProjectBase(SQLModel):
 class Project(ProjectBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
-    num_partner: list["NUMPartner"] = Relationship(back_populates="projects")
+    num_partner: list["NUMPartner"] = Relationship(back_populates="projects", link_model=ProjectNUMPartnerLink)
     data_usage_requests: list["DataUsageRequest"] = Relationship(back_populates="project")
     data_deposit_requests: list["DataDepositRequest"] = Relationship(back_populates="project")
 
@@ -416,10 +434,10 @@ class NUMPartnerBase(SQLModel):
 class NUMPartner(NUMPartnerBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
-    affiliated_institutions: list["Institution"] = Relationship(back_populates="affiliated_num_partners")
-    projects: list["Project"] = Relationship(back_populates="num_partner")
+    affiliated_institutions: list["Institution"] = Relationship(back_populates="affiliated_num_partners", link_model=InstitutionNUMPartnerLink)
+    projects: list["Project"] = Relationship(back_populates="num_partner", link_model=ProjectNUMPartnerLink)
     data_usage_responses: list["DataUsageResponse"] = Relationship(back_populates="num_partner")
-    members: list["User"] = Relationship(back_populates="affiliations")
+    members: list["User"] = Relationship(back_populates="affiliations", link_model=UserNUMPartnerLink)
 
 class NUMPartnerCreate(NUMPartnerBase):
     pass
@@ -438,14 +456,15 @@ class User(UserBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     login_logs: list["UserLoginLog"] = Relationship(back_populates="user")
-    affilations: list["NUMPartner"] = Relationship(back_populates="members")
+    affiliations: list["NUMPartner"] = Relationship(back_populates="members", link_model=UserNUMPartnerLink)
     data_usage_requests: list["DataUsageRequest"] = Relationship(back_populates="applicant")
+    data_deposit_requests: list["DataDepositRequest"] = Relationship(back_populates="depositor")
 
 class UserLoginLogBase(SQLModel):
     date: datetime.date = Field(unique=True)
     user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
 
-class UserLoginLog(SQLModel, table=True):
+class UserLoginLog(UserLoginLogBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     user: "User" = Relationship(back_populates="login_logs")
@@ -469,7 +488,7 @@ class MedicalGuidelineBase(SQLModel):
 class MedicalGuideline(MedicalGuidelineBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
-    num_publications: list["Publication"] = Relationship(back_populates="medical_guideline_citations")
+    num_publications: list["Publication"] = Relationship(back_populates="medical_guideline_citations", link_model=PublicationMedicalGuidelineLink)
 
 class MessageCountBase(SQLModel):
     date: datetime.date

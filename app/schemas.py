@@ -29,9 +29,9 @@ class JoinFuncParams(NamedTuple):
 
 class NUMPartnerMetrics(BaseModel):
     num_partner_id: int
-    avg_response_days: float
-    min_response_days: float
-    max_response_days: float
+    avg_response_days: float | None
+    min_response_days: float | None
+    max_response_days: float | None
     response_count: int
 
 class DataUsageRequestTypeMetrics(BaseModel):
