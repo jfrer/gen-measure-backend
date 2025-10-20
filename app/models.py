@@ -315,6 +315,9 @@ class UserNUMPartnerLink(SQLModel, table=True):
     user_id: int | None = Field(default=None, foreign_key="user.id", primary_key=True)
     num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id", primary_key=True)
 
+class UserProjectLink(SQLModel, table=True):
+    user_id: int | None = Field(default=None, foreign_key="user.id", primary_key=True)
+    project_id: int | None = Field(default=None, foreign_key="project.id", primary_key=True)
 
 class SupportRequestBase(SQLModel):
     timestamp_utc: datetime.datetime
@@ -347,7 +350,8 @@ class SupportRequestFeedback(SupportRequestFeedbackBase, table=True):
     support_request: "SupportRequest" = Relationship(back_populates="feedback")
 
 class DataUsageRequestBase(SQLModel):
-    applicant_id: int | None = Field(default=None, foreign_key="user.id")
+    external_request_id: str = Field(index=True, unique=True, min_length=1)
+    applicant_id: int = Field(default=None, foreign_key="user.id")
     project_id: int | None = Field(default=None, foreign_key="project.id")
 
 class DataUsageRequest(DataUsageRequestBase, table=True):
@@ -357,8 +361,14 @@ class DataUsageRequest(DataUsageRequestBase, table=True):
     project: "Project" = Relationship(back_populates="data_usage_requests")
     statuses: list["DataUsageRequestStatus"] = Relationship(back_populates="request")
 
+class DataUsageRequestCreate(DataUsageRequestBase):
+    pass
+
+class DataUsageRequestPublic(DataUsageRequestBase):
+    id: int
+
 class DataUsageRequestStatusBase(SQLModel):
-    request_id: int | None = Field(default=None, foreign_key="datausagerequest.id")
+    request_id: int = Field(default=None, foreign_key="datausagerequest.id")
     timestamp_utc: datetime.datetime
     type: DataUsageRequestType = Field(sa_column=Column(Enum(DataUsageRequestType, values_callable=get_enum_values)))
 
@@ -368,11 +378,21 @@ class DataUsageRequestStatus(DataUsageRequestStatusBase, table=True):
     request: "DataUsageRequest" = Relationship(back_populates="statuses")
     responses: list["DataUsageResponse"] = Relationship(back_populates="request_status")
 
+    __table_args__ = (
+        UniqueConstraint("timestamp_utc", "request_id", name="uq_timestamp_request"),
+    )
+
+class DataUsageRequestStatusCreate(DataUsageRequestStatusBase):
+    pass
+
+class DataUsageRequestStatusPublic(DataUsageRequestStatusBase):
+    id: int
+
 class DataUsageResponseBase(SQLModel):
     timestamp_utc: datetime.datetime
     approved: bool
     num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id")
-    request_status_id: int | None = Field(default=None, foreign_key="datausagerequeststatus.id")
+    request_status_id: int = Field(default=None, foreign_key="datausagerequeststatus.id")
 
 class DataUsageResponse(DataUsageResponseBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -380,10 +400,20 @@ class DataUsageResponse(DataUsageResponseBase, table=True):
     num_partner: "NUMPartner" = Relationship(back_populates="data_usage_responses")
     request_status: "DataUsageRequestStatus" = Relationship(back_populates="responses")
 
+    __table_args__ = (
+        UniqueConstraint("timestamp_utc", "request_status_id", name="uq_timestamp_requeststatus"),
+    )
+
+class DataUsageResponseCreate(DataUsageResponseBase):
+    pass
+
+class DataUsageResponsePublic(DataUsageResponseBase):
+    id: int
+
 class DataDepositRequestBase(SQLModel):
-    timestamp_utc: datetime.datetime
+    timestamp_utc: datetime.datetime #unique constraint depositor and timestamp
     project_id: int | None = Field(default=None, foreign_key="project.id")
-    depositor_id: int | None = Field(default=None, foreign_key="user.id")
+    depositor_id: int = Field(default=None, foreign_key="user.id")
 
 class DataDepositRequest(DataDepositRequestBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -391,6 +421,17 @@ class DataDepositRequest(DataDepositRequestBase, table=True):
     depositor: "User" = Relationship(back_populates="data_deposit_requests")
     project: "Project" = Relationship(back_populates="data_deposit_requests")
     response: "DataDepositResponse" = Relationship(back_populates="deposit_request")
+
+    __table_args__ = (
+        UniqueConstraint("timestamp_utc", "depositor_id", name="uq_timestamp_depositor"),
+    )
+
+class DataDepositRequestCreate(DataDepositRequestBase):
+    pass
+
+class DataDepositRequestPublic(DataDepositRequestBase):
+    id: int
+
 
 class DataDepositResponseBase(SQLModel):
     timestamp_utc: datetime.datetime
@@ -401,6 +442,16 @@ class DataDepositResponse(DataDepositResponseBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     deposit_request: "DataDepositRequest" = Relationship(back_populates="response")
+
+    __table_args__ = (
+        UniqueConstraint("timestamp_utc", "deposit_request_id", name="uq_timestamp_deposit"),
+    )
+
+class DataDepositReponseCreate(DataDepositResponseBase):
+    pass
+
+class DataDepositReponsePublic(DataDepositResponseBase):
+    id: int
 
 class ProjectBase(SQLModel):
     start_date: datetime.datetime
@@ -413,6 +464,7 @@ class Project(ProjectBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     num_partner: list["NUMPartner"] = Relationship(back_populates="projects", link_model=ProjectNUMPartnerLink)
+    members: list["User"] = Relationship(back_populates="projects", link_model=UserProjectLink)
     data_usage_requests: list["DataUsageRequest"] = Relationship(back_populates="project")
     data_deposit_requests: list["DataDepositRequest"] = Relationship(back_populates="project")
 
@@ -426,10 +478,16 @@ class ProjectPublic(ProjectBase):
     id: int
 
 class ProjectPublicWithNUMPartners(ProjectPublic):
-    num_partner: list["NUMPartner"] = []
+    num_partner: list["NUMPartnerPublic"] = []
+
+class ProjectPublicFull(ProjectPublic):
+    num_partner: list["NUMPartnerPublic"] = []
+    members: list["UserPublic"] = []
+    data_usage_requests: list["DataUsageRequestPublic"] = []
+    data_deposit_requests: list["DataDepositRequestPublic"] = []
 
 class NUMPartnerBase(SQLModel):
-    display_name: str = Field(unique=True)
+    display_name: str = Field(unique=True, index=True, min_length=2)
 
 class NUMPartner(NUMPartnerBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -441,6 +499,37 @@ class NUMPartner(NUMPartnerBase, table=True):
 
 class NUMPartnerCreate(NUMPartnerBase):
     pass
+
+class NUMPartnerCreateWithAffiliations(NUMPartnerCreate):
+    affiliated_institutions_ids: list[int] = []
+
+class NUMPartnerPublic(NUMPartnerBase):
+    id: int
+
+class NUMPartnerPublicWithAffiliations(NUMPartnerPublic):
+    affiliated_institution_ids: list["InstitutionPublic"] = []
+
+class NUMPartnerPublicFull(NUMPartnerPublic):
+    affiliated_institutions: list["InstitutionPublic"] = []
+    projects: list["ProjectPublic"] = []
+    data_usage_responses: list["DataUsageResponsePublic"] = []
+    members: list["UserPublic"] = []
+
+class NUMPartnerUpdate(SQLModel):
+    display_name: str | None
+
+class NUMPartnerUpdateFull(NUMPartnerUpdate):
+    affiliated_institution_ids_add: list[int] = []
+    affiliated_institution_ids_remove: list[int] = []
+
+    project_ids_add: list[int] = []
+    project_ids_remove: list[int] = []
+
+    data_usage_response_ids_add: list[int] = []
+    data_usage_response_ids_remove: list[int] = []
+
+    member_ids_add: list[int] = []
+    member_ids_remove: list[int] = []
 
 class WorkshopBase(SQLModel):
     participant_count: int
@@ -457,17 +546,37 @@ class User(UserBase, table=True):
 
     login_logs: list["UserLoginLog"] = Relationship(back_populates="user")
     affiliations: list["NUMPartner"] = Relationship(back_populates="members", link_model=UserNUMPartnerLink)
+    projects: list["Project"] = Relationship(back_populates="members", link_model=UserProjectLink)
     data_usage_requests: list["DataUsageRequest"] = Relationship(back_populates="applicant")
     data_deposit_requests: list["DataDepositRequest"] = Relationship(back_populates="depositor")
 
+class UserCreate(UserBase):
+    pass
+
+class UserPublic(UserBase):
+    id: int 
+
 class UserLoginLogBase(SQLModel):
-    date: datetime.date = Field(unique=True)
+    date: datetime.date
     user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
 
 class UserLoginLog(UserLoginLogBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     user: "User" = Relationship(back_populates="login_logs")
+
+    __table_args__ = (
+        UniqueConstraint("date", "user_id", name="uq_date_user"),
+    )
+
+class UserLoginLogCreate(UserLoginLogBase):
+    pass
+
+class UserLoginLogCreateWithExternalID(UserLoginLogCreate):
+    external_id: str
+
+class UserLoginLogPublic(UserLoginLogBase):
+    id: int
 
 class PresentationBase(SQLModel):
     date: datetime.date
@@ -498,10 +607,11 @@ class MessageCount(MessageCountBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
 class MediaResonanceBase(SQLModel):
-    data: datetime.date
+    date: datetime.date
     topic: str
     media_type: str
     classification: MediaResonanceClassification = Field(sa_column=Column(Enum(MediaResonanceClassification, values_callable=get_enum_values)))
+    confidence_score: float | None
 
 class MediaResonance(MediaResonanceBase, table=True):
     id: int | None = Field(default=None, primary_key=True)

@@ -3,8 +3,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, col, func, or_, select
 
 from app.database import get_db_session
-from app.models import AuthorPublicationInstitutionLink, Institution, InstitutionPublic, InstitutionPublicFull, InstitutionPublicWithCounts, PublicationAuthorLink
+from app.models import AuthorPublicationInstitutionLink, DataUsageRequest, DataUsageResponse, Institution, InstitutionPublic, InstitutionPublicFull, InstitutionPublicWithCounts, NUMPartner, NUMPartnerCreate, NUMPartnerCreateWithAffiliations, NUMPartnerPublic, NUMPartnerPublicFull, NUMPartnerPublicWithAffiliations, NUMPartnerUpdateFull, Project, PublicationAuthorLink, User
 from app.schemas import PaginationParams
+from app.services.helper import update_relationship
 
 
 router = APIRouter(
@@ -90,4 +91,108 @@ async def get_institution(id: int, session: Session = Depends(get_db_session)):
         raise HTTPException(status_code=404, detail="Institution not found")
     return db_institution
 
-#TODO NUMPartner here
+@router.get("/partner", response_model=list[NUMPartnerPublic])
+async def get_num_partners(
+    *,
+    session: Session = Depends(get_db_session),
+    pagination: Annotated[PaginationParams, Depends()] 
+):
+    stmt = select(NUMPartner).offset(pagination.offset).limit(pagination.limit)
+    db_num_partners = session.exec(stmt).all()
+
+    return db_num_partners
+
+@router.post("/partner", response_model=NUMPartnerPublicWithAffiliations, description="Create a new NUM Partner and optionally link already existing Institutions")
+async def create_num_partner(
+    *,
+    session: Session = Depends(get_db_session),
+    num_partner: NUMPartnerCreateWithAffiliations
+):
+    stmt = select(NUMPartner).where(NUMPartner.display_name == num_partner.display_name)
+    db_num_partner = session.exec(stmt).first()
+    if db_num_partner:
+        raise HTTPException(409, "NUM Partner with this name already exists")
+
+    db_num_partner = NUMPartner.model_validate(num_partner.model_dump(exclude={"affiliated_institutions"}))
+    session.add(num_partner)
+    session.flush()
+    
+    for institution_id in num_partner.affiliated_institutions_ids:
+        db_institution = session.get(Institution, institution_id)
+        if not db_institution:
+            raise HTTPException(404, f"Institution with id {institution_id} not found")
+        db_num_partner.affiliated_institutions.append(db_institution)
+    
+    session.commit()
+    session.refresh(num_partner)
+    return num_partner
+
+@router.get("/partner/{id}", response_model=NUMPartnerPublicFull)
+async def get_num_partner(id: int, session: Session = Depends(get_db_session)):
+    db_num_partner = session.get(NUMPartner, id)
+    if not db_num_partner:
+        raise HTTPException(status_code=404, detail="NUM Partner not found")
+    return db_num_partner
+
+@router.patch("/partner/{id}", response_model=NUMPartnerPublicFull, description="Update a NUM Partner and its relationships")
+async def update_num_partner(
+    *,
+    id: int,
+    session: Session = Depends(get_db_session),
+    num_partner: NUMPartnerUpdateFull
+):
+    db_num_partner = session.get(NUMPartner, id)
+    if not db_num_partner:
+        raise HTTPException(status_code=404, detail="NUM Partner not found")
+    num_partner_data = num_partner.model_dump(exclude_unset=True, exclude={
+        "affiliated_institution_ids_add",
+        "affiliated_institution_ids_remove",
+        "project_ids_add",
+        "project_ids_remove",
+        "data_usage_response_ids_add",
+        "data_usage_response_ids_remove",
+        "member_ids_add",
+        "member_ids_remove",
+    })
+    db_num_partner.sqlmodel_update(num_partner_data)
+    
+    update_relationship(
+        session=session, 
+        parent_obj=db_num_partner, 
+        relation_attr="affiliated_institutions", 
+        model=Institution, 
+        ids_to_add=num_partner.affiliated_institution_ids_add, 
+        ids_to_remove=num_partner.affiliated_institution_ids_remove
+    )
+
+    update_relationship(
+        session=session, 
+        parent_obj=db_num_partner, 
+        relation_attr="projects", 
+        model=Project, 
+        ids_to_add=num_partner.project_ids_add, 
+        ids_to_remove=num_partner.project_ids_remove
+    )    
+    
+    update_relationship(
+        session=session, 
+        parent_obj=db_num_partner, 
+        relation_attr="data_usage_responses", 
+        model=DataUsageResponse, 
+        ids_to_add=num_partner.data_usage_response_ids_add, 
+        ids_to_remove=num_partner.data_usage_response_ids_remove
+    )
+
+    update_relationship(
+        session=session, 
+        parent_obj=db_num_partner, 
+        relation_attr="members", 
+        model=User, 
+        ids_to_add=num_partner.member_ids_add, 
+        ids_to_remove=num_partner.member_ids_remove
+    )
+
+    session.commit()
+    session.refresh(db_num_partner)
+    return db_num_partner
+    

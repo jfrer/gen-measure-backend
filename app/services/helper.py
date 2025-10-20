@@ -1,6 +1,8 @@
-from typing import Literal
+from collections import defaultdict
+from typing import Any, Literal
+from fastapi import HTTPException
 from sqlalchemy import ColumnElement, Select
-from sqlmodel import SQLModel, and_, col, exists, func, not_, or_, select
+from sqlmodel import SQLModel, Session, and_, col, exists, func, not_, or_, select
 from sqlalchemy.orm import aliased
 
 from app.schemas import DomainQueryParams, DomainQueryParamsTopicEndpoints, JoinFuncParams, YearQueryParams
@@ -196,3 +198,68 @@ def get_domain_nested_with_count(domain: Domain, topic_publications_map: dict[in
         "publication_count": len(publication_ids),
         "fields": fields,
     })
+
+def nest_data_usage_request_metrics(results, level: str):
+    """Transform flat SQL rows into nested hierarchical JSON."""
+    data: defaultdict[tuple, dict[str, Any]] = defaultdict(lambda: {"request_types": defaultdict(lambda: {"num_partners": defaultdict(dict)})})
+
+    for row in results:
+        year = int(row.year) if row.year else None
+        month = int(row.month) if row.month else None
+        day = int(row.day) if row.day else None
+        key = (year,) if level == "year" else (year, month) if level == "month" else (year, month, day)
+        entry = data[key]
+
+        # Record the time grouping
+        entry["year"] = year
+        if month: entry["month"] = month
+        if day: entry["day"] = day
+
+        # Add metrics for request_type / num_partner
+        rt = entry["request_types"][row.request_type]
+        rt["num_partners"][row.num_partner_id] = {
+            "num_partner_id": row.num_partner_id,
+            "avg_response_days": row.avg_response_days,
+            "min_response_days": row.min_response_days,
+            "max_response_days": row.max_response_days,
+            "response_count": row.response_count
+        }
+
+    # Flatten nested dicts → lists
+    output = []
+    for key, entry in data.items():
+        entry["request_types"] = [
+            {
+                "type": rt_type,
+                "num_partners": list(rt_data["num_partners"].values())
+            }
+            for rt_type, rt_data in entry["request_types"].items()
+        ]
+        output.append(entry)
+    return {"data": output}
+
+
+def update_relationship(
+    session: Session,
+    parent_obj,
+    relation_attr: str,
+    model,
+    ids_to_add: list[int],
+    ids_to_remove: list[int],
+):
+    relation_list = getattr(parent_obj, relation_attr)
+    # Add new related objects
+    for obj_id in ids_to_add or []:
+        db_obj = session.get(model, obj_id)
+        if not db_obj:
+            raise HTTPException(status_code=404, detail=f"{model.__name__} with id {obj_id} not found")
+        if db_obj not in relation_list:
+            relation_list.append(db_obj)
+
+    # Remove related objects
+    for obj_id in ids_to_remove or []:
+        db_obj = session.get(model, obj_id)
+        if not db_obj:
+            raise HTTPException(status_code=404, detail=f"{model.__name__} with id {obj_id} not found")
+        if db_obj in relation_list:
+            relation_list.remove(db_obj)
