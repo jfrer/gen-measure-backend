@@ -29,6 +29,11 @@ You can view the API documentation under http://localhost:8000/docs or http://lo
 
 If you need to install additional dependencies, add them via `pip freeze > requirements.txt`
 
+## Additional Documentation
+
+An Entity-Relationship-Model (ERM) can be generated using `erm_generator.py`.
+The current ERM is avaivable under `docs/erm.pdf` or `/docs/erm.png`.
+
 ## Roadmap
 
 * Add additional data sources
