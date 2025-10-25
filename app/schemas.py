@@ -38,11 +38,37 @@ class DataUsageRequestTypeMetrics(BaseModel):
     type: DataUsageRequestType
     data_integration_centers: list[DataIntegrationCenterMetrics]
 
-class TimeMetrics(BaseModel):
+class DataUsageRequestTimeMetrics(BaseModel):
     year: int
     month: int | None = None
     day: int | None = None
     request_types: list[DataUsageRequestTypeMetrics]
 
 class DataUsageMetricsResponse(BaseModel):
-    data: list[TimeMetrics]
+    data: list[DataUsageRequestTimeMetrics]
+
+class ReturningUserMetric(BaseModel):
+    lifetime_request_no: int
+    user_count: int
+
+class ReturningUserTimeMetrics(BaseModel):
+    year: int
+    month: int | None = None
+    day: int | None = None
+    metrics: list[ReturningUserMetric]
+
+class ReturningUsersMetricsResponse(BaseModel):
+    data: list[ReturningUserTimeMetrics]
+
+class LoginCountMetrics(BaseModel):
+    count: int  # number of logins in the bucket
+    user_count: int  # how many users had that many logins
+
+class LoginTimeBucket(BaseModel):
+    year: int
+    month: int | None = None
+    day: int | None = None
+    login_counts: list[LoginCountMetrics]
+
+class UserLoginHistogramResponse(BaseModel):
+    data: list[LoginTimeBucket]
