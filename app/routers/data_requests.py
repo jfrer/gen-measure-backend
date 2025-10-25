@@ -1,14 +1,16 @@
 import datetime
+import logging
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, col, func, select
 
 from app.database import get_db_session
 from app.enums import DataUsageRequestType
-from app.models import DataUsageRequest, DataUsageRequestCreate, DataUsageRequestPublic, DataUsageRequestStatus, DataUsageRequestStatusCreate, DataUsageRequestStatusPublic, DataUsageResponse, DataUsageResponseCreate, DataUsageResponsePublic, NUMPartner, Project, User
+from app.models import DataIntegrationCenter, DataUsageRequest, DataUsageRequestCreate, DataUsageRequestPublic, DataUsageRequestPublicWithStatuses, DataUsageRequestStatus, DataUsageRequestStatusCreate, DataUsageRequestStatusPublic, DataUsageResponse, DataUsageResponseCreate, DataUsageResponsePublic, NUMPartner, Project, User
 from app.schemas import DataUsageMetricsResponse, PaginationParams
 from app.services.helper import nest_data_usage_request_metrics
 
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/data-requests",
@@ -61,13 +63,13 @@ async def create_data_usage_request(
     return db_request
     
 
-@requests_router.get("/stats", response_model=DataUsageMetricsResponse, description="Get the duration for each phase of a request. Values are aggregated and can be drilled-down by timeframes (year, month, day or time ranges), request type and by num partner.")
+@requests_router.get("/stats", response_model=DataUsageMetricsResponse, description="Get the duration for each phase of a request. Values are aggregated and can be drilled-down by timeframes (year, month, day or time ranges), request type and by data integration center.")
 async def get_data_usage_requests_stats(
     *,
     year: int | None = Query(None),
     month: int | None = Query(None),
     request_type: DataUsageRequestType | None = Query(None),
-    num_partner_id: int | None = Query(None),
+    data_integration_center_id: int | None = Query(None),
     start_date: datetime.datetime | None = Query(None),
     end_date: datetime.datetime | None = Query(None),
     session: Session = Depends(get_db_session),
@@ -86,7 +88,7 @@ async def get_data_usage_requests_stats(
             func.extract("month", col(DataUsageResponse.timestamp_utc)).label("month"),
             func.extract("day", col(DataUsageResponse.timestamp_utc)).label("day"),
             col(DataUsageRequestStatus.type).label("request_type"),
-            col(DataUsageResponse.num_partner_id).label("num_partner_id"),
+            col(DataUsageResponse.data_integration_center_id).label("data_integration_center_id"),
             func.avg(func.julianday(DataUsageResponse.timestamp_utc) - func.julianday(DataUsageRequestStatus.timestamp_utc)).label("avg_response_days"),
             func.min(func.julianday(DataUsageResponse.timestamp_utc) - func.julianday(DataUsageRequestStatus.timestamp_utc)).label("min_response_days"),
             func.max(func.julianday(DataUsageResponse.timestamp_utc) - func.julianday(DataUsageRequestStatus.timestamp_utc)).label("max_response_days"),
@@ -103,15 +105,15 @@ async def get_data_usage_requests_stats(
         stmt = stmt.where(func.extract("month", col(DataUsageResponse.timestamp_utc)) == month)
     if request_type:
         stmt = stmt.where(DataUsageRequestStatus.type == request_type)
-    if num_partner_id:
-        stmt = stmt.where(DataUsageResponse.num_partner_id == num_partner_id)
+    if data_integration_center_id:
+        stmt = stmt.where(DataUsageResponse.data_integration_center_id == data_integration_center_id)
     if start_date:
         stmt = stmt.where(DataUsageResponse.timestamp_utc >= start_date)
     if end_date:
         stmt = stmt.where(DataUsageResponse.timestamp_utc <= end_date)
 
     #grouping
-    group_fields = [DataUsageRequestStatus.type, DataUsageResponse.num_partner_id]
+    group_fields = [DataUsageRequestStatus.type, DataUsageResponse.data_integration_center_id]
     if level == "year":
         group_fields.append(func.extract("year", col(DataUsageResponse.timestamp_utc)))
     elif level == "month":
@@ -131,7 +133,7 @@ async def get_data_usage_requests_stats(
 
     return nest_data_usage_request_metrics(results, level)
 
-@requests_router.get("/{id}", response_model=DataUsageRequestPublic)
+@requests_router.get("/{id}", response_model=DataUsageRequestPublicWithStatuses)
 async def get_data_usage_request(id: int, session: Session = Depends(get_db_session)):
     db_request = session.get(DataUsageRequest, id)
     if not db_request:
@@ -163,11 +165,19 @@ async def add_data_usage_request_response(
     if not db_request_status:
         raise HTTPException(404, "Data usage request status not found")
     
-    if response.num_partner_id:
-        db_num_partner = session.get(NUMPartner, response.num_partner_id)
-        if not db_num_partner:
-            raise HTTPException(404, "NUM Partner not found")
+    if response.data_integration_center_id:
+        db_data_integration_center = session.get(DataIntegrationCenter, response.data_integration_center_id)
+        if not db_data_integration_center:
+            raise HTTPException(404, "Data-Integration-Center not found")
     
+    db_response = session.exec(
+        select(DataUsageResponse)
+        .where(DataUsageResponse.request_status_id == response.request_status_id)
+        .where(DataUsageResponse.data_integration_center_id == response.data_integration_center_id)
+    ).first()
+    if db_response:
+        raise HTTPException(409, "There already exists a response for this status and data integration center")
+
     db_response = DataUsageResponse.model_validate(response)
     session.add(db_response)
     session.commit()

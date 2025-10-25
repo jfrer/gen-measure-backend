@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, col, func, or_, select
 
 from app.database import get_db_session
-from app.models import AuthorPublicationInstitutionLink, DataUsageRequest, DataUsageResponse, Institution, InstitutionPublic, InstitutionPublicFull, InstitutionPublicWithCounts, NUMPartner, NUMPartnerCreate, NUMPartnerCreateWithAffiliations, NUMPartnerPublic, NUMPartnerPublicFull, NUMPartnerPublicWithAffiliations, NUMPartnerUpdateFull, Project, PublicationAuthorLink, User
+from app.models import AuthorPublicationInstitutionLink, Consortium, ConsortiumCreate, ConsortiumPublic, DataIntegrationCenter, DataIntegrationCenterCreate, DataIntegrationCenterPublic, DataUsageRequest, DataUsageResponse, Institution, InstitutionPublic, InstitutionPublicFull, InstitutionPublicWithCounts, NUMPartner, NUMPartnerCreate, NUMPartnerCreateWithAffiliations, NUMPartnerPublic, NUMPartnerPublicFull, NUMPartnerPublicWithAffiliations, NUMPartnerUpdateFull, Project, PublicationAuthorLink, User
 from app.schemas import PaginationParams
 from app.services.helper import update_relationship
 
@@ -13,7 +13,7 @@ router = APIRouter(
     tags=["institutions"]
 )
 
-@router.get("/", response_model=list[InstitutionPublic])
+@router.get("/institutions", response_model=list[InstitutionPublic])
 async def get_institutions(
     *,
     session: Session = Depends(get_db_session),
@@ -35,7 +35,7 @@ async def get_institutions(
     db_institutions = session.exec(stmt).all()
     return db_institutions
 
-@router.get("/stats", response_model=list[InstitutionPublicWithCounts])
+@router.get("/institutions/stats", response_model=list[InstitutionPublicWithCounts])
 async def get_institutions_stats(
     *,
     session: Session = Depends(get_db_session),
@@ -84,7 +84,7 @@ async def get_institutions_stats(
         ) for insti, pub_count, author_count in results
     ]
 
-@router.get("/{id}", response_model=InstitutionPublicFull)
+@router.get("institutions/{id}", response_model=InstitutionPublicFull)
 async def get_institution(id: int, session: Session = Depends(get_db_session)):
     db_institution = session.get(Institution, id)
     if not db_institution:
@@ -149,8 +149,8 @@ async def update_num_partner(
         "affiliated_institution_ids_remove",
         "project_ids_add",
         "project_ids_remove",
-        "data_usage_response_ids_add",
-        "data_usage_response_ids_remove",
+        #"data_usage_response_ids_add",
+        #"data_usage_response_ids_remove",
         "member_ids_add",
         "member_ids_remove",
     })
@@ -174,14 +174,14 @@ async def update_num_partner(
         ids_to_remove=num_partner.project_ids_remove
     )    
     
-    update_relationship(
-        session=session, 
-        parent_obj=db_num_partner, 
-        relation_attr="data_usage_responses", 
-        model=DataUsageResponse, 
-        ids_to_add=num_partner.data_usage_response_ids_add, 
-        ids_to_remove=num_partner.data_usage_response_ids_remove
-    )
+    #update_relationship(
+    #    session=session, 
+    #    parent_obj=db_num_partner, 
+    #    relation_attr="data_usage_responses", 
+    #    model=DataUsageResponse, 
+    #    ids_to_add=num_partner.data_usage_response_ids_add, 
+    #    ids_to_remove=num_partner.data_usage_response_ids_remove
+    #)
 
     update_relationship(
         session=session, 
@@ -196,3 +196,81 @@ async def update_num_partner(
     session.refresh(db_num_partner)
     return db_num_partner
     
+
+@router.get("/data-integration-centers", response_model=list[DataIntegrationCenterPublic])
+async def get_data_integration_centers(
+    *,
+    session: Session = Depends(get_db_session),
+    pagination: Annotated[PaginationParams, Depends()] 
+):
+    stmt = select(DataIntegrationCenter).offset(pagination.offset).limit(pagination.limit)
+    db_data_integrations_centers = session.exec(stmt).all()
+
+    return db_data_integrations_centers
+
+@router.post("/data-integration-centers", response_model=DataIntegrationCenterPublic)
+async def create_data_integration_centers(
+    *,
+    session: Session = Depends(get_db_session),
+    data_integration_center: DataIntegrationCenterCreate
+):
+    db_dic = session.exec(
+        select(DataIntegrationCenter)
+        .where(DataIntegrationCenter.display_name == data_integration_center.display_name)
+    ).first()
+
+    if db_dic:
+        raise HTTPException(409, "Data integration center already exists")
+
+    db_dic = DataIntegrationCenter.model_validate(data_integration_center)
+
+    if data_integration_center.consortium_id:
+        db_consortium = session.get(Consortium, data_integration_center.consortium_id)
+        if not db_consortium:
+            raise HTTPException(404, "Consortium does not exist")
+        db_dic.consortium = db_consortium
+    
+    session.add(db_dic)
+    session.commit()
+    session.refresh(db_dic)
+
+    return db_dic
+
+@router.get("/consortium", response_model=ConsortiumPublic)
+async def get_consortium_by_name(
+    *,
+    session: Session = Depends(get_db_session),
+    display_name: str = Query(default="")
+):
+    db_consortium = session.exec(
+        select(Consortium)
+        .where(Consortium.display_name == display_name)
+    ).first()
+
+    if not db_consortium:
+        raise HTTPException(404, "Consortium not found")
+    
+    return db_consortium
+
+
+@router.post("/consortiums", response_model=ConsortiumPublic)
+async def create_consortium(
+    *,
+    session: Session = Depends(get_db_session),
+    consortium: ConsortiumCreate
+):
+    db_consortium = session.exec(
+        select(Consortium)
+        .where(Consortium.display_name == consortium.display_name)
+    ).first()
+
+    if db_consortium:
+        raise HTTPException(409, "Consortium already exists")
+    
+    db_consortium = Consortium.model_validate(consortium)
+
+    session.add(db_consortium)
+    session.commit()
+    session.refresh(db_consortium)
+    
+    return db_consortium

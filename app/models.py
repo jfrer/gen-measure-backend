@@ -367,6 +367,9 @@ class DataUsageRequestCreate(DataUsageRequestBase):
 class DataUsageRequestPublic(DataUsageRequestBase):
     id: int
 
+class DataUsageRequestPublicWithStatuses(DataUsageRequestPublic):
+    statuses: list["DataUsageReqeuestStatusPublicWithResponses"] = []
+
 class DataUsageRequestStatusBase(SQLModel):
     request_id: int = Field(default=None, foreign_key="datausagerequest.id")
     timestamp_utc: datetime.datetime
@@ -388,20 +391,25 @@ class DataUsageRequestStatusCreate(DataUsageRequestStatusBase):
 class DataUsageRequestStatusPublic(DataUsageRequestStatusBase):
     id: int
 
+class DataUsageReqeuestStatusPublicWithResponses(DataUsageRequestStatusPublic):
+    responses: list["DataUsageResponsePublic"]
+
 class DataUsageResponseBase(SQLModel):
     timestamp_utc: datetime.datetime
     approved: bool
-    num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id")
+    data_integration_center_id: int | None = Field(default=None, foreign_key="dataintegrationcenter.id")
+    #num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id")
     request_status_id: int = Field(default=None, foreign_key="datausagerequeststatus.id")
 
 class DataUsageResponse(DataUsageResponseBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
-    num_partner: "NUMPartner" = Relationship(back_populates="data_usage_responses")
+    data_integration_center: "DataIntegrationCenter" = Relationship(back_populates="data_usage_responses")
+    #num_partner: "NUMPartner" = Relationship(back_populates="data_usage_responses")
     request_status: "DataUsageRequestStatus" = Relationship(back_populates="responses")
 
     __table_args__ = (
-        UniqueConstraint("timestamp_utc", "request_status_id", name="uq_timestamp_requeststatus"),
+        UniqueConstraint("request_status_id", "data_integration_center_id", name="uq_request_dataintegrationcenter"),
     )
 
 class DataUsageResponseCreate(DataUsageResponseBase):
@@ -494,7 +502,7 @@ class NUMPartner(NUMPartnerBase, table=True):
 
     affiliated_institutions: list["Institution"] = Relationship(back_populates="affiliated_num_partners", link_model=InstitutionNUMPartnerLink)
     projects: list["Project"] = Relationship(back_populates="num_partner", link_model=ProjectNUMPartnerLink)
-    data_usage_responses: list["DataUsageResponse"] = Relationship(back_populates="num_partner")
+    #data_usage_responses: list["DataUsageResponse"] = Relationship(back_populates="num_partner")
     members: list["User"] = Relationship(back_populates="affiliations", link_model=UserNUMPartnerLink)
 
 class NUMPartnerCreate(NUMPartnerBase):
@@ -507,12 +515,12 @@ class NUMPartnerPublic(NUMPartnerBase):
     id: int
 
 class NUMPartnerPublicWithAffiliations(NUMPartnerPublic):
-    affiliated_institution_ids: list["InstitutionPublic"] = []
+    affiliated_institutions: list["InstitutionPublic"] = []
 
 class NUMPartnerPublicFull(NUMPartnerPublic):
     affiliated_institutions: list["InstitutionPublic"] = []
     projects: list["ProjectPublic"] = []
-    data_usage_responses: list["DataUsageResponsePublic"] = []
+    #data_usage_responses: list["DataUsageResponsePublic"] = []
     members: list["UserPublic"] = []
 
 class NUMPartnerUpdate(SQLModel):
@@ -525,11 +533,42 @@ class NUMPartnerUpdateFull(NUMPartnerUpdate):
     project_ids_add: list[int] = []
     project_ids_remove: list[int] = []
 
-    data_usage_response_ids_add: list[int] = []
-    data_usage_response_ids_remove: list[int] = []
+    #data_usage_response_ids_add: list[int] = []
+    #data_usage_response_ids_remove: list[int] = []
 
     member_ids_add: list[int] = []
     member_ids_remove: list[int] = []
+
+class DataIntegrationCenterBase(SQLModel):
+    display_name: str = Field(unique=True)
+    website_url: str | None = Field(default=None)
+    consortium_id: int | None = Field(default=None, foreign_key="consortium.id")
+
+class DataIntegrationCenter(DataIntegrationCenterBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    consortium: "Consortium" = Relationship(back_populates="data_integration_centers")
+    data_usage_responses: list["DataUsageResponse"] = Relationship(back_populates="data_integration_center")
+
+class DataIntegrationCenterCreate(DataIntegrationCenterBase):
+    pass
+
+class DataIntegrationCenterPublic(DataIntegrationCenterBase):
+    id: int
+
+class ConsortiumBase(SQLModel):
+    display_name: str = Field(unique=True)
+
+class Consortium(ConsortiumBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+    data_integration_centers: list["DataIntegrationCenter"] = Relationship(back_populates="consortium")
+
+class ConsortiumCreate(ConsortiumBase):
+    pass
+
+class ConsortiumPublic(ConsortiumBase):
+    id: int
 
 class WorkshopBase(SQLModel):
     participant_count: int
@@ -557,7 +596,7 @@ class UserPublic(UserBase):
     id: int 
 
 class UserLoginLogBase(SQLModel):
-    date: datetime.date
+    date: datetime.date = Field()
     user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
 
 class UserLoginLog(UserLoginLogBase, table=True):
@@ -573,13 +612,13 @@ class UserLoginLogCreate(UserLoginLogBase):
     pass
 
 class UserLoginLogCreateWithExternalID(UserLoginLogCreate):
-    external_id: str
+    external_id: str | None
 
 class UserLoginLogPublic(UserLoginLogBase):
     id: int
 
 class PresentationBase(SQLModel):
-    date: datetime.date
+    date: datetime.date = Field()
     viewer_count: int | None = Field(default=None)
     type: PresentationType = Field(sa_column=Column(Enum(PresentationType, values_callable=get_enum_values)))
 
@@ -589,8 +628,8 @@ class Presentation(PresentationBase, table=True):
 class MedicalGuidelineBase(SQLModel):
     awmf_register_no: str = Field(unique=True, index=True)
     version: str
-    last_edit: datetime.date
-    valid_until: datetime.date
+    last_edit: datetime.date = Field()
+    valid_until: datetime.date = Field()
     level: MedicalGuidelineLevel = Field(sa_column=Column(Enum(MedicalGuidelineLevel, values_callable=get_enum_values)))
     citations_count: int
     
@@ -600,14 +639,14 @@ class MedicalGuideline(MedicalGuidelineBase, table=True):
     num_publications: list["Publication"] = Relationship(back_populates="medical_guideline_citations", link_model=PublicationMedicalGuidelineLink)
 
 class MessageCountBase(SQLModel):
-    date: datetime.date
+    date: datetime.date = Field()
     count: int
 
 class MessageCount(MessageCountBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
 class MediaResonanceBase(SQLModel):
-    date: datetime.date
+    date: datetime.date = Field()
     topic: str
     media_type: str
     classification: MediaResonanceClassification = Field(sa_column=Column(Enum(MediaResonanceClassification, values_callable=get_enum_values)))
@@ -625,7 +664,7 @@ class GovernanceUpdate(GovernanceUpdateBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
 class GovernanceIncidentBase(SQLModel):
-    timestamp_utc: datetime.date
+    timestamp_utc: datetime.datetime
     description: str
 
 class GovernanceIncident(GovernanceIncidentBase, table=True):

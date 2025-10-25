@@ -1,6 +1,6 @@
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.database import get_db_session
 from app.models import User, UserCreate, UserLoginLog, UserLoginLogCreateWithExternalID, UserLoginLogPublic, UserPublic
@@ -30,7 +30,7 @@ async def create_user(
     session: Session = Depends(get_db_session),
     user: UserCreate
 ):
-    db_user = session.exec(select(User).where(User.external_id == user.external_id))
+    db_user = session.exec(select(User).where(User.external_id == user.external_id)).first()
     if db_user:
         raise HTTPException(409, "User already exists")
     db_user = User.model_validate(user)
@@ -70,6 +70,7 @@ async def get_login_logs(
     db_user_login_logs = session.exec(
         select(UserLoginLog)
         .where(UserLoginLog.user_id == user_id)
+        .order_by(col(UserLoginLog.date).desc())
         .offset(pagination.offset)
         .limit(pagination.limit)
     ).all()
@@ -84,16 +85,26 @@ async def create_login_log(
 ):
     db_user = None
     if login_log.user_id:
-        db_user = session.get(User, id)
+        db_user = session.get(User, login_log.user_id)
     elif login_log.external_id:
         db_user = session.exec(
             select(User).where(User.external_id == login_log.external_id)
         ).first()
     else: 
-        raise HTTPException(409, "No user id or external user id provided")
+        raise HTTPException(400, "No user id or external user id provided")
     
     if not db_user:
         raise HTTPException(404, "User not found")
+    
+    db_login_log = session.exec(
+        select(UserLoginLog)
+        .where(UserLoginLog.user_id == db_user.id)
+        .where(UserLoginLog.date == login_log.date)
+    ).first()
+    
+    if db_login_log:
+        raise HTTPException(409, "There already exists a login log for this user and day")
+    
     extra_data = { "user_id": db_user.id }
     db_login_log = UserLoginLog.model_validate(login_log.model_dump(exclude={"external_id"}), update=extra_data)
 

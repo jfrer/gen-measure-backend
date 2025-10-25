@@ -27,8 +27,8 @@ class JoinFuncParams(NamedTuple):
     onclause: ColumnElement[bool]
     outer: bool = False
 
-class NUMPartnerMetrics(BaseModel):
-    num_partner_id: int
+class DataIntegrationCenterMetrics(BaseModel):
+    data_integration_center_id: int
     avg_response_days: float | None
     min_response_days: float | None
     max_response_days: float | None
@@ -36,7 +36,7 @@ class NUMPartnerMetrics(BaseModel):
 
 class DataUsageRequestTypeMetrics(BaseModel):
     type: DataUsageRequestType
-    num_partners: list[NUMPartnerMetrics]
+    data_integration_centers: list[DataIntegrationCenterMetrics]
 
 class TimeMetrics(BaseModel):
     year: int

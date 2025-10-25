@@ -201,12 +201,12 @@ def get_domain_nested_with_count(domain: Domain, topic_publications_map: dict[in
 
 def nest_data_usage_request_metrics(results, level: str):
     """Transform flat SQL rows into nested hierarchical JSON."""
-    data: defaultdict[tuple, dict[str, Any]] = defaultdict(lambda: {"request_types": defaultdict(lambda: {"num_partners": defaultdict(dict)})})
+    data: defaultdict[tuple, dict[str, Any]] = defaultdict(lambda: {"request_types": defaultdict(lambda: {"data_integration_centers": defaultdict(dict)})})
 
     for row in results:
         year = int(row.year) if row.year else None
-        month = int(row.month) if row.month else None
-        day = int(row.day) if row.day else None
+        month = int(row.month) if row.month and level in ["month", "day"] else None
+        day = int(row.day) if row.day and level == "day" else None
         key = (year,) if level == "year" else (year, month) if level == "month" else (year, month, day)
         entry = data[key]
 
@@ -217,8 +217,8 @@ def nest_data_usage_request_metrics(results, level: str):
 
         # Add metrics for request_type / num_partner
         rt = entry["request_types"][row.request_type]
-        rt["num_partners"][row.num_partner_id] = {
-            "num_partner_id": row.num_partner_id,
+        rt["data_integration_centers"][row.data_integration_center_id] = {
+            "data_integration_center_id": row.data_integration_center_id,
             "avg_response_days": row.avg_response_days,
             "min_response_days": row.min_response_days,
             "max_response_days": row.max_response_days,
@@ -231,7 +231,7 @@ def nest_data_usage_request_metrics(results, level: str):
         entry["request_types"] = [
             {
                 "type": rt_type,
-                "num_partners": list(rt_data["num_partners"].values())
+                "data_integration_centers": list(rt_data["data_integration_centers"].values())
             }
             for rt_type, rt_data in entry["request_types"].items()
         ]
