@@ -33,6 +33,7 @@ class DataIntegrationCenterMetrics(BaseModel):
     min_response_days: float | None
     max_response_days: float | None
     response_count: int
+    response_approved_count: int
 
 class DataUsageRequestTypeMetrics(BaseModel):
     type: DataUsageRequestType

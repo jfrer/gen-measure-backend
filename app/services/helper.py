@@ -222,7 +222,8 @@ def nest_data_usage_request_metrics(results, level: str):
             "avg_response_days": row.avg_response_days,
             "min_response_days": row.min_response_days,
             "max_response_days": row.max_response_days,
-            "response_count": row.response_count
+            "response_count": row.response_count,
+            "response_approved_count": row.response_approved_count
         }
 
     # Flatten nested dicts → lists

@@ -2,7 +2,7 @@ import datetime
 import logging
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, col, func, select
+from sqlmodel import Session, case, col, func, select
 
 from app.database import get_db_session
 from app.enums import DataUsageRequestType
@@ -67,7 +67,7 @@ async def create_data_usage_request(
     "/stats", 
     response_model=DataUsageMetricsResponse,
     tags=["dashboard"],
-    description="Get the duration for each phase of a request. Values are aggregated and can be drilled-down by timeframes (year, month, day or time ranges), request type and by data integration center."
+    description="Get the duration and response counts for each phase of a request. Values are aggregated and can be drilled-down by timeframes (year, month, day or time ranges), request type and by data integration center."
 )
 async def get_data_usage_requests_stats(
     *,
@@ -98,6 +98,7 @@ async def get_data_usage_requests_stats(
             func.min(func.julianday(DataUsageResponse.timestamp_utc) - func.julianday(DataUsageRequestStatus.timestamp_utc)).label("min_response_days"),
             func.max(func.julianday(DataUsageResponse.timestamp_utc) - func.julianday(DataUsageRequestStatus.timestamp_utc)).label("max_response_days"),
             func.count(col(DataUsageResponse.id)).label("response_count"),
+            func.sum(case((DataUsageResponse.approved == True, 1), else_=0)).label("response_approved_count"),
         ])
         .join(DataUsageRequestStatus, DataUsageRequestStatus.id == DataUsageResponse.request_status_id)
         .join(DataUsageRequest, DataUsageRequest.id == DataUsageRequestStatus.request_id)
