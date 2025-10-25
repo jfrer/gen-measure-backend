@@ -119,7 +119,7 @@ async def get_fields_publication_counts(
         ) for topicfield, count in results
     ]
 
-@router.get("/domains/counts", response_model=list[DomainPublicWithCount])
+@router.get("/domains/counts", response_model=list[DomainPublicWithCount], tags=["dashboard"])
 async def get_domains_publication_counts(
     *, 
     session: Session = Depends(get_db_session),
@@ -157,7 +157,7 @@ async def get_domains_publication_counts(
     ]
 
 
-@router.get("/domains/nested-counts", response_model=list[DomainPublicWithCountFullHierarchy])
+@router.get("/domains/nested-counts", response_model=list[DomainPublicWithCountFullHierarchy], tags=["dashboard"])
 async def get_domains_publication_counts_nested(
     *, 
     session: Session = Depends(get_db_session),

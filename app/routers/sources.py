@@ -13,7 +13,7 @@ router = APIRouter(
     tags=["sources"]
 )
 
-@router.get("/ranking", response_model=list[SourcePublicWithCount])
+@router.get("/ranking", response_model=list[SourcePublicWithCount], tags=["dashboard"])
 async def get_sources_ranking(
     *,
     session: Session = Depends(get_db_session),

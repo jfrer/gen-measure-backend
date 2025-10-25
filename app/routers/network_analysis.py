@@ -20,7 +20,7 @@ router = APIRouter(
 
 logger = logging.getLogger(__name__)
 
-@router.get("/stats", response_class=JSONResponse)
+@router.get("/stats", response_class=JSONResponse, tags=["dashboard"])
 async def get_network_analysis_statistics(
     *, 
     session: Session = Depends(get_db_session), 
@@ -61,7 +61,7 @@ async def get_network_analysis_statistics(
     logger.error(f"Stats: {stats_time - graph_time}")
     return stats
 
-@router.get("/graph", response_class=JSONResponse)
+@router.get("/graph", response_class=JSONResponse, tags=["dashboard"])
 async def get_network_analysis_graph(
     *, 
     session: Session = Depends(get_db_session),

@@ -6,14 +6,14 @@ from app.routers import users
 
 from .database import create_db_and_tables
 from .routers import authors, domains, network_analysis, publications, sources, institutions, data_requests, projects
-
+from .config import tags_metadata
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     create_db_and_tables()
     yield
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(lifespan=lifespan, openapi_tags=tags_metadata)
 
 app.add_middleware(
     CORSMiddleware,

@@ -63,7 +63,12 @@ async def create_data_usage_request(
     return db_request
     
 #TODO: add filter and drill down by approval
-@requests_router.get("/stats", response_model=DataUsageMetricsResponse, description="Get the duration for each phase of a request. Values are aggregated and can be drilled-down by timeframes (year, month, day or time ranges), request type and by data integration center.")
+@requests_router.get(
+    "/stats", 
+    response_model=DataUsageMetricsResponse,
+    tags=["dashboard"],
+    description="Get the duration for each phase of a request. Values are aggregated and can be drilled-down by timeframes (year, month, day or time ranges), request type and by data integration center."
+)
 async def get_data_usage_requests_stats(
     *,
     year: int | None = Query(None),

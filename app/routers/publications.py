@@ -41,7 +41,7 @@ async def get_publications(
     ).all()
     return publications
 
-@router.get("/counts")
+@router.get("/counts", tags=["dashboard"])
 async def get_publications_count(
     *, 
     session: Session = Depends(get_db_session), 
@@ -77,7 +77,7 @@ async def get_publications_count(
         "per_year": per_year,
         "total": total,
     }
-@router.get("/citations")
+@router.get("/citations", tags=["dashboard"])
 async def get_publications_citations_count(
     *, 
     session: Session = Depends(get_db_session),

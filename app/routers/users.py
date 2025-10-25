@@ -43,7 +43,12 @@ async def create_user(
     session.refresh(db_user)
     return db_user
 
-@router.get("/request-counts", response_model=ReturningUsersMetricsResponse)
+@router.get(
+    "/request-counts", 
+    response_model=ReturningUsersMetricsResponse,
+    tags=["dashboard"],
+    description="Return the user count and their lifetime data request count per bucket. Bucket size is determined by query parameters (e.g. year=2025->buckets are months of 2025 that show the amount of users that made their nth lifetime data request in that month)."
+)
 async def get_user_request_counts(
     *, 
     session: Session = Depends(get_db_session),
@@ -213,7 +218,12 @@ async def create_login_log(
     session.refresh(db_login_log)
     return db_login_log
 
-@router.get("/logs/login-counts", response_model=UserLoginHistogramResponse, description="Histogram of user login frequencies per time bucket (year/month/day).")
+@router.get(
+    "/login-counts", 
+    response_model=UserLoginHistogramResponse,
+    tags=["dashboard"],
+    description="Histogram of user login frequencies per time bucket (year/month/day)."
+)
 async def get_login_counts(
     *,
     session: Session = Depends(get_db_session),

@@ -84,7 +84,7 @@ async def get_institutions_stats(
         ) for insti, pub_count, author_count in results
     ]
 
-@router.get("institutions/{id}", response_model=InstitutionPublicFull)
+@router.get("/institutions/{id}", response_model=InstitutionPublicFull)
 async def get_institution(id: int, session: Session = Depends(get_db_session)):
     db_institution = session.get(Institution, id)
     if not db_institution:
