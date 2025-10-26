@@ -1,4 +1,5 @@
 from collections import defaultdict
+import datetime
 import logging
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -54,7 +55,9 @@ async def get_user_request_counts(
     session: Session = Depends(get_db_session),
     year: int | None = Query(None),
     month: int | None = Query(None),
-    request_type: DataUsageRequestType | None = Query(None)
+    request_type: DataUsageRequestType | None = Query(None),
+    start_date: datetime.date | None = Query(None),
+    end_date: datetime.date | None = Query(None)
     
 ):
     # Determine bucket granularity
@@ -91,6 +94,11 @@ async def get_user_request_counts(
         stmt = stmt.where(func.extract("year", feas_start.c.start_time) == year)
     if month:
         stmt = stmt.where(func.extract("month", feas_start.c.start_time) == month)
+
+    if start_date:
+        stmt = stmt.where(feas_start.c.start_time >= start_date)
+    if end_date:
+        stmt = stmt.where(feas_start.c.start_time <= end_date)
 
     if request_type:
         stmt = stmt.where(
@@ -144,16 +152,6 @@ async def get_user_request_counts(
 
     return ReturningUsersMetricsResponse(data=data)
 
-@router.get("/{id}", response_model=UserPublic)
-async def get_user(
-    id: int,
-    session: Session = Depends(get_db_session)
-):
-    db_user = session.get(User, id)
-    if not db_user:
-        raise HTTPException(status_code=404, detail="User not found")
-    return db_user
-
 @router.get("/external-id/{external_id}", response_model=UserPublic)
 async def get_user_by_external_id(
     external_id: str,
@@ -164,23 +162,6 @@ async def get_user_by_external_id(
         raise HTTPException(404, "User not found")
     return db_user
 
-
-@router.get("/{user_id}/logs", response_model=list[UserLoginLogPublic])
-async def get_login_logs(
-    *,
-    user_id: int,
-    session: Session = Depends(get_db_session),
-    pagination: Annotated[PaginationParams, Depends()]
-):
-    db_user_login_logs = session.exec(
-        select(UserLoginLog)
-        .where(UserLoginLog.user_id == user_id)
-        .order_by(col(UserLoginLog.date).desc())
-        .offset(pagination.offset)
-        .limit(pagination.limit)
-    ).all()
-
-    return db_user_login_logs
 
 @router.post("/logs", response_model=UserLoginLogPublic)
 async def create_login_log(
@@ -229,6 +210,8 @@ async def get_login_counts(
     session: Session = Depends(get_db_session),
     year: int | None = Query(None),
     month: int | None = Query(None),
+    start_date: datetime.date | None = Query(None),
+    end_date: datetime.date | None = Query(None)
 ):
     # Determine grouping level:
     # no year -> bucket by year
@@ -268,6 +251,11 @@ async def get_login_counts(
     if month is not None:
         stmt = stmt.where(month_col == month)
 
+    if start_date:
+        stmt = stmt.where(date_col >= start_date)
+    if end_date:
+        stmt = stmt.where(date_col <= end_date)
+
     rows = session.exec(stmt).all()
 
     logger.error(rows)
@@ -302,3 +290,32 @@ async def get_login_counts(
         )
 
     return UserLoginHistogramResponse(data=results)
+
+
+@router.get("/{user_id}/logs", response_model=list[UserLoginLogPublic])
+async def get_login_logs(
+    *,
+    user_id: int,
+    session: Session = Depends(get_db_session),
+    pagination: Annotated[PaginationParams, Depends()]
+):
+    db_user_login_logs = session.exec(
+        select(UserLoginLog)
+        .where(UserLoginLog.user_id == user_id)
+        .order_by(col(UserLoginLog.date).desc())
+        .offset(pagination.offset)
+        .limit(pagination.limit)
+    ).all()
+
+    return db_user_login_logs
+
+
+@router.get("/{id}", response_model=UserPublic)
+async def get_user(
+    id: int,
+    session: Session = Depends(get_db_session)
+):
+    db_user = session.get(User, id)
+    if not db_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return db_user
