@@ -138,7 +138,7 @@ async def get_data_usage_requests_stats(
 
     return nest_data_usage_request_metrics(results, level)
 
-@requests_router.get("/request-counts", response_model=list[CountTimeMetrics])
+@requests_router.get("/request-counts", response_model=list[CountTimeMetrics], tags=["dashboard"])
 async def get_data_request_counts(
     *, 
     session: Session = Depends(get_db_session),
