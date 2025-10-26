@@ -7,7 +7,7 @@ from sqlmodel import Session, case, col, func, select
 from app.database import get_db_session
 from app.enums import DataUsageRequestType
 from app.models import DataIntegrationCenter, DataUsageRequest, DataUsageRequestCreate, DataUsageRequestPublic, DataUsageRequestPublicWithStatuses, DataUsageRequestStatus, DataUsageRequestStatusCreate, DataUsageRequestStatusPublic, DataUsageResponse, DataUsageResponseCreate, DataUsageResponsePublic, NUMPartner, Project, User
-from app.schemas import DataUsageMetricsResponse, PaginationParams
+from app.schemas import CountTimeMetrics, DataUsageMetricsResponse, PaginationParams
 from app.services.helper import nest_data_usage_request_metrics
 
 logger = logging.getLogger(__name__)
@@ -62,7 +62,6 @@ async def create_data_usage_request(
     session.refresh(db_request)
     return db_request
     
-#TODO: add filter and drill down by approval
 @requests_router.get(
     "/stats", 
     response_model=DataUsageMetricsResponse,
@@ -138,6 +137,65 @@ async def get_data_usage_requests_stats(
     results = session.exec(stmt).all()
 
     return nest_data_usage_request_metrics(results, level)
+
+@requests_router.get("/request-counts", response_model=list[CountTimeMetrics])
+async def get_data_request_counts(
+    *, 
+    session: Session = Depends(get_db_session),
+    year: int | None = Query(None),
+    month: int | None = Query(None),
+    request_type: DataUsageRequestType = Query(default=DataUsageRequestType.FEASABILITY),
+    start_date: datetime.datetime | None = Query(None),
+    end_date: datetime.datetime | None = Query(None),
+):
+    if not year:
+        level = "year"
+    elif year and not month:
+        level = "month"
+    else:
+        level = "day"
+    date_col = col(DataUsageRequestStatus.timestamp_utc)
+    year_col = func.extract("year", date_col).label("year")
+    month_col = func.extract("month", date_col).label("month")
+    day_col = func.extract("day", date_col).label("day")
+
+    group_cols = [year_col]
+    if level in ("month", "day"):
+        group_cols.append(month_col)
+    if level == "day":
+        group_cols.append(day_col)
+
+    stmt = (
+        select(*[
+            *group_cols,
+            func.count(func.distinct(col(DataUsageRequest.id))).label("count")
+        ])
+        .where(DataUsageRequestStatus.type == request_type)
+        .join(DataUsageRequestStatus, DataUsageRequestStatus.request_id == DataUsageRequest.id)
+        .group_by(*group_cols)
+    )
+
+    if year is not None:
+        stmt = stmt.where(year_col == year)
+    if month is not None:
+        stmt = stmt.where(month_col == month)
+
+    if start_date:
+        stmt = stmt.where(date_col >= start_date)
+    if end_date:
+        stmt = stmt.where(date_col <= end_date)
+    
+    rows = session.exec(stmt).all()
+
+    return [
+        CountTimeMetrics(
+            year=int(row.year),
+            month=(row.month) if level in ("month", "day") else None,
+            day=int(row.day) if level == "day" else None,
+            count=row.count
+        ) for row in rows
+    ]
+
 
 @requests_router.get("/{id}", response_model=DataUsageRequestPublicWithStatuses)
 async def get_data_usage_request(id: int, session: Session = Depends(get_db_session)):
