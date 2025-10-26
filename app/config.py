@@ -6,6 +6,9 @@ tags_metadata = [
         "name": "authors",
     },
     {
+        "name": "communication"
+    },
+    {
         "name": "domains",
     },
     {

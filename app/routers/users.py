@@ -264,9 +264,9 @@ async def get_login_counts(
 
 
     if year is not None:
-        stmt = stmt.where(func.extract("year", date_col) == year)
+        stmt = stmt.where(year_col == year)
     if month is not None:
-        stmt = stmt.where(func.extract("month", date_col) == month)
+        stmt = stmt.where(month_col == month)
 
     rows = session.exec(stmt).all()
 

@@ -27,6 +27,11 @@ class JoinFuncParams(NamedTuple):
     onclause: ColumnElement[bool]
     outer: bool = False
 
+class TimeMetrics(BaseModel):
+    year: int
+    month: int | None = None
+    day: int | None = None
+
 class DataIntegrationCenterMetrics(BaseModel):
     data_integration_center_id: int
     avg_response_days: float | None
@@ -39,10 +44,7 @@ class DataUsageRequestTypeMetrics(BaseModel):
     type: DataUsageRequestType
     data_integration_centers: list[DataIntegrationCenterMetrics]
 
-class DataUsageRequestTimeMetrics(BaseModel):
-    year: int
-    month: int | None = None
-    day: int | None = None
+class DataUsageRequestTimeMetrics(TimeMetrics):
     request_types: list[DataUsageRequestTypeMetrics]
 
 class DataUsageMetricsResponse(BaseModel):
@@ -52,10 +54,7 @@ class ReturningUserMetric(BaseModel):
     lifetime_request_no: int
     user_count: int
 
-class ReturningUserTimeMetrics(BaseModel):
-    year: int
-    month: int | None = None
-    day: int | None = None
+class ReturningUserTimeMetrics(TimeMetrics):
     metrics: list[ReturningUserMetric]
 
 class ReturningUsersMetricsResponse(BaseModel):
@@ -65,11 +64,11 @@ class LoginCountMetrics(BaseModel):
     count: int  # number of logins in the bucket
     user_count: int  # how many users had that many logins
 
-class LoginTimeBucket(BaseModel):
-    year: int
-    month: int | None = None
-    day: int | None = None
+class LoginTimeBucket(TimeMetrics):
     login_counts: list[LoginCountMetrics]
 
 class UserLoginHistogramResponse(BaseModel):
     data: list[LoginTimeBucket]
+
+class CountTimeMetrics(TimeMetrics):
+    count: int

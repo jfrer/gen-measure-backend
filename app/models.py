@@ -549,6 +549,7 @@ class DataIntegrationCenter(DataIntegrationCenterBase, table=True):
 
     consortium: "Consortium" = Relationship(back_populates="data_integration_centers")
     data_usage_responses: list["DataUsageResponse"] = Relationship(back_populates="data_integration_center")
+    availabilities: list["DICAvailability"] = Relationship(back_populates="data_integration_center")
 
 class DataIntegrationCenterCreate(DataIntegrationCenterBase):
     pass
@@ -569,13 +570,6 @@ class ConsortiumCreate(ConsortiumBase):
 
 class ConsortiumPublic(ConsortiumBase):
     id: int
-
-class WorkshopBase(SQLModel):
-    participant_count: int
-    type: WorkshopType = Field(sa_column=Column(Enum(WorkshopType, values_callable=get_enum_values)))
-
-class Workshop(WorkshopBase, table=True):
-    id: int | None = Field(default=None, primary_key=True)
 
 class UserBase(SQLModel):
     external_id: str = Field(unique=True, index=True)
@@ -617,6 +611,20 @@ class UserLoginLogCreateWithExternalID(UserLoginLogCreate):
 class UserLoginLogPublic(UserLoginLogBase):
     id: int
 
+class WorkshopBase(SQLModel):
+    date: datetime.date
+    participant_count: int
+    type: WorkshopType = Field(sa_column=Column(Enum(WorkshopType, values_callable=get_enum_values)))
+
+class Workshop(WorkshopBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+class WorkshopCreate(WorkshopBase):
+    pass
+
+class WorkshopPublic(WorkshopBase):
+    id: int
+
 class PresentationBase(SQLModel):
     date: datetime.date = Field()
     viewer_count: int | None = Field(default=None)
@@ -624,6 +632,12 @@ class PresentationBase(SQLModel):
 
 class Presentation(PresentationBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
+
+class PresentationCreate(PresentationBase):
+    pass
+
+class PresentationPublic(PresentationBase):
+    id: int
 
 class MedicalGuidelineBase(SQLModel):
     awmf_register_no: str = Field(unique=True, index=True)
@@ -639,11 +653,17 @@ class MedicalGuideline(MedicalGuidelineBase, table=True):
     num_publications: list["Publication"] = Relationship(back_populates="medical_guideline_citations", link_model=PublicationMedicalGuidelineLink)
 
 class MessageCountBase(SQLModel):
-    date: datetime.date = Field()
+    date: datetime.date = Field(unique=True, index=True)
     count: int
 
 class MessageCount(MessageCountBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
+
+class MessageCountCreate(MessageCountBase):
+    pass
+
+class MessageCountPublic(MessageCountBase):
+    id: int
 
 class MediaResonanceBase(SQLModel):
     date: datetime.date = Field()
@@ -669,4 +689,17 @@ class GovernanceIncidentBase(SQLModel):
 
 class GovernanceIncident(GovernanceIncidentBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
+
+class DICAvailabilityBase(SQLModel):
+    date: datetime.date
+    data_integration_center_id: int = Field(foreign_key="dataintegrationcenter.id")
+
+class DICAvailability(DICAvailabilityBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    
+    data_integration_center: "DataIntegrationCenter" = Relationship(back_populates="availabilities")
+
+    __table_args__ = (
+        UniqueConstraint("date", "data_integration_center_id", name="uq_date_dic"),
+    )
 
