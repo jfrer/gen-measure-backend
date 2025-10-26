@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, delete, select
 
 from app.database import get_db_session
-from app.models import NUMPartner, Project, ProjectCreate, ProjectCreateWithNUMPartners, ProjectPublic, ProjectPublicFull, ProjectPublicWithNUMPartners, User, UserPublic
+from app.models import NUMPartner, Project, ProjectCreate, ProjectCreateWithNUMPartners, ProjectMembership, ProjectMembershipCreate, ProjectMembershipPublic, ProjectPublic, ProjectPublicFull, ProjectPublicWithNUMPartners, User, UserPublic
 from app.schemas import PaginationParams
 
 
@@ -41,7 +41,54 @@ async def create_project(*,
     session.commit()
     session.refresh(db_project)
     return db_project
+
+@router.patch("/members/add", response_model=ProjectPublicFull)
+async def add_member(
+    *, 
+    id: int, 
+    session: Session = Depends(get_db_session), 
+    membership: ProjectMembershipCreate
+):
+    db_project = session.get(Project, membership.project_id)
+    if not db_project:
+        raise HTTPException(404, "Project not found")
     
+    db_user = session.get(User, membership.user_id)
+    if not db_user:
+        raise HTTPException(404, "User not found")
+    
+    db_membership = ProjectMembership.model_validate(membership)
+    if db_membership not in db_project.memberships:
+        db_project.memberships.append(db_membership)
+    
+    session.commit()
+    session.refresh(db_project)
+    return db_project
+
+#TODO: update to new membership model
+#@router.patch("/members/update", response_model=ProjectPublicFull)
+#async def remove_member(
+#    *, 
+#    id: int, 
+#    session: Session = Depends(get_db_session),
+#):
+#    db_project = session.get(Project, id)
+#    if not db_project:
+#        raise HTTPException(404, "Project not found")
+#    
+#    db_user = session.get(User, member_id)
+#    if not db_user:
+#        raise HTTPException(404, "User not found")
+#    
+#    if db_user in db_project.members:
+#        db_project.members.remove(db_user)
+#
+#    session.commit()
+#    session.refresh(db_project)
+#
+#    return db_project
+
+
 @router.get("/{id}")
 async def get_project(id: int, session: Session = Depends(get_db_session)):
     db_project = session.get(Project, id)
@@ -49,57 +96,14 @@ async def get_project(id: int, session: Session = Depends(get_db_session)):
         raise HTTPException(404, "Project not found")
     return db_project
 
-@router.get("/{id}/members", response_model=list[UserPublic])
+@router.get("/{id}/members", response_model=list[ProjectMembershipPublic])
 async def get_members(id: int, session: Session = Depends(get_db_session)):
     db_project = session.get(Project, id)
     if not db_project:
         raise HTTPException(404, "Project not found")
-    return db_project.members
+    return db_project.memberships
 
-@router.patch("/{id}/members/add", response_model=ProjectPublicFull)
-async def add_member(
-    *, 
-    id: int, 
-    session: Session = Depends(get_db_session), 
-    member_id: int
-):
-    db_project = session.get(Project, id)
-    if not db_project:
-        raise HTTPException(404, "Project not found")
-    
-    db_user = session.get(User, member_id)
-    if not db_user:
-        raise HTTPException(404, "User not found")
-    
-    if db_user not in db_project.members:
-        db_project.members.append(db_user)
-    
-    session.commit()
-    session.refresh(db_project)
-    return db_project
 
-@router.patch("/{id}/members/remove", response_model=ProjectPublicFull)
-async def remove_member(
-    *, 
-    id: int, 
-    session: Session = Depends(get_db_session), 
-    member_id: int
-):
-    db_project = session.get(Project, id)
-    if not db_project:
-        raise HTTPException(404, "Project not found")
-    
-    db_user = session.get(User, member_id)
-    if not db_user:
-        raise HTTPException(404, "User not found")
-    
-    if db_user in db_project.members:
-        db_project.members.remove(db_user)
-
-    session.commit()
-    session.refresh(db_project)
-
-    return db_project
 
     
     

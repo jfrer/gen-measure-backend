@@ -311,13 +311,37 @@ class ProjectNUMPartnerLink(SQLModel, table=True):
     project_id: int | None = Field(default=None, foreign_key="project.id", primary_key=True)
     num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id", primary_key=True)
 
-class UserNUMPartnerLink(SQLModel, table=True):
-    user_id: int | None = Field(default=None, foreign_key="user.id", primary_key=True)
-    num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id", primary_key=True)
+class NUMPartnerMembershipBase(SQLModel):
+    user_id: int = Field(default=None, foreign_key="user.id", primary_key=True)
+    num_partner_id: int = Field(default=None, foreign_key="numpartner.id", primary_key=True)
+    start_date: datetime.date
+    end_date: datetime.date | None
 
-class UserProjectLink(SQLModel, table=True):
-    user_id: int | None = Field(default=None, foreign_key="user.id", primary_key=True)
-    project_id: int | None = Field(default=None, foreign_key="project.id", primary_key=True)
+class NUMPartnerMembership(NUMPartnerMembershipBase, table=True):
+    user: "User" = Relationship(back_populates="affiliations")
+    num_partner: "NUMPartner" = Relationship(back_populates="memberships")
+
+class NUMPartnerMembershipCreate(NUMPartnerMembershipBase):
+    pass
+
+class NUMPartnerMembershipPublic(NUMPartnerMembershipBase):
+    pass
+
+class ProjectMembershipBase(SQLModel):
+    user_id: int = Field(default=None, foreign_key="user.id", primary_key=True)
+    project_id: int = Field(default=None, foreign_key="project.id", primary_key=True)
+    start_date: datetime.date
+    end_date: datetime.date | None
+
+class ProjectMembership(ProjectMembershipBase, table=True):
+    user: "User" = Relationship(back_populates="projects")
+    project: "Project" = Relationship(back_populates="memberships")
+
+class ProjectMembershipCreate(ProjectMembershipBase):
+    pass
+
+class ProjectMembershipPublic(ProjectMembershipBase):
+    pass
 
 class SupportRequestBase(SQLModel):
     timestamp_utc: datetime.datetime
@@ -472,7 +496,7 @@ class Project(ProjectBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     num_partner: list["NUMPartner"] = Relationship(back_populates="projects", link_model=ProjectNUMPartnerLink)
-    members: list["User"] = Relationship(back_populates="projects", link_model=UserProjectLink)
+    memberships: list["ProjectMembership"] = Relationship(back_populates="project")
     data_usage_requests: list["DataUsageRequest"] = Relationship(back_populates="project")
     data_deposit_requests: list["DataDepositRequest"] = Relationship(back_populates="project")
 
@@ -490,7 +514,7 @@ class ProjectPublicWithNUMPartners(ProjectPublic):
 
 class ProjectPublicFull(ProjectPublic):
     num_partner: list["NUMPartnerPublic"] = []
-    members: list["UserPublic"] = []
+    memberships: list["ProjectMembershipPublic"] = []
     data_usage_requests: list["DataUsageRequestPublic"] = []
     data_deposit_requests: list["DataDepositRequestPublic"] = []
 
@@ -503,7 +527,7 @@ class NUMPartner(NUMPartnerBase, table=True):
     affiliated_institutions: list["Institution"] = Relationship(back_populates="affiliated_num_partners", link_model=InstitutionNUMPartnerLink)
     projects: list["Project"] = Relationship(back_populates="num_partner", link_model=ProjectNUMPartnerLink)
     #data_usage_responses: list["DataUsageResponse"] = Relationship(back_populates="num_partner")
-    members: list["User"] = Relationship(back_populates="affiliations", link_model=UserNUMPartnerLink)
+    memberships: list["NUMPartnerMembership"] = Relationship(back_populates="num_partner")
 
 class NUMPartnerCreate(NUMPartnerBase):
     pass
@@ -521,7 +545,7 @@ class NUMPartnerPublicFull(NUMPartnerPublic):
     affiliated_institutions: list["InstitutionPublic"] = []
     projects: list["ProjectPublic"] = []
     #data_usage_responses: list["DataUsageResponsePublic"] = []
-    members: list["UserPublic"] = []
+    memberships: list["NUMPartnerMembershipPublic"] = []
 
 class NUMPartnerUpdate(SQLModel):
     display_name: str | None
@@ -536,8 +560,8 @@ class NUMPartnerUpdateFull(NUMPartnerUpdate):
     #data_usage_response_ids_add: list[int] = []
     #data_usage_response_ids_remove: list[int] = []
 
-    member_ids_add: list[int] = []
-    member_ids_remove: list[int] = []
+    #member_ids_add: list[int] = []
+    #member_ids_remove: list[int] = []
 
 class DataIntegrationCenterBase(SQLModel):
     display_name: str = Field(unique=True)
@@ -578,8 +602,8 @@ class User(UserBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
     login_logs: list["UserLoginLog"] = Relationship(back_populates="user")
-    affiliations: list["NUMPartner"] = Relationship(back_populates="members", link_model=UserNUMPartnerLink)
-    projects: list["Project"] = Relationship(back_populates="members", link_model=UserProjectLink)
+    affiliations: list["NUMPartnerMembership"] = Relationship(back_populates="user")
+    projects: list["ProjectMembership"] = Relationship(back_populates="user")
     data_usage_requests: list["DataUsageRequest"] = Relationship(back_populates="applicant")
     data_deposit_requests: list["DataDepositRequest"] = Relationship(back_populates="depositor")
 
@@ -693,6 +717,7 @@ class GovernanceIncident(GovernanceIncidentBase, table=True):
 class DICAvailabilityBase(SQLModel):
     date: datetime.date
     data_integration_center_id: int = Field(foreign_key="dataintegrationcenter.id")
+    available: bool
 
 class DICAvailability(DICAvailabilityBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -703,3 +728,8 @@ class DICAvailability(DICAvailabilityBase, table=True):
         UniqueConstraint("date", "data_integration_center_id", name="uq_date_dic"),
     )
 
+class DICAvailabilityCreate(DICAvailabilityBase):
+    pass
+
+class DICAvailabilityPublic(DICAvailabilityBase):
+    id: int

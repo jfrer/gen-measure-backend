@@ -72,3 +72,10 @@ class UserLoginHistogramResponse(BaseModel):
 
 class CountTimeMetrics(TimeMetrics):
     count: int
+
+class DICAvailabilityMetric(BaseModel):
+    data_integration_center_id: int
+    percent: float
+    
+class DICAvailabilityTimeMetrics(TimeMetrics):
+    data_integration_centers: list[DICAvailabilityMetric]

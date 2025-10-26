@@ -1,12 +1,15 @@
+import datetime
+import logging
 from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, col, func, or_, select
+from sqlmodel import Session, case, col, func, or_, select
 
 from app.database import get_db_session
-from app.models import AuthorPublicationInstitutionLink, Consortium, ConsortiumCreate, ConsortiumPublic, DataIntegrationCenter, DataIntegrationCenterCreate, DataIntegrationCenterPublic, DataUsageRequest, DataUsageResponse, Institution, InstitutionPublic, InstitutionPublicFull, InstitutionPublicWithCounts, NUMPartner, NUMPartnerCreate, NUMPartnerCreateWithAffiliations, NUMPartnerPublic, NUMPartnerPublicFull, NUMPartnerPublicWithAffiliations, NUMPartnerUpdateFull, Project, PublicationAuthorLink, User
-from app.schemas import PaginationParams
+from app.models import AuthorPublicationInstitutionLink, Consortium, ConsortiumCreate, ConsortiumPublic, DICAvailability, DICAvailabilityCreate, DICAvailabilityPublic, DataIntegrationCenter, DataIntegrationCenterCreate, DataIntegrationCenterPublic, DataUsageRequest, DataUsageResponse, Institution, InstitutionPublic, InstitutionPublicFull, InstitutionPublicWithCounts, NUMPartner, NUMPartnerCreate, NUMPartnerCreateWithAffiliations, NUMPartnerPublic, NUMPartnerPublicFull, NUMPartnerPublicWithAffiliations, NUMPartnerUpdateFull, Project, PublicationAuthorLink, User
+from app.schemas import DICAvailabilityMetric, PaginationParams, DICAvailabilityTimeMetrics
 from app.services.helper import update_relationship
 
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/institutions",
@@ -134,6 +137,7 @@ async def get_num_partner(id: int, session: Session = Depends(get_db_session)):
         raise HTTPException(status_code=404, detail="NUM Partner not found")
     return db_num_partner
 
+#TODO: add endpoint to add members
 @router.patch("/partner/{id}", response_model=NUMPartnerPublicFull, description="Update a NUM Partner and its relationships")
 async def update_num_partner(
     *,
@@ -151,8 +155,8 @@ async def update_num_partner(
         "project_ids_remove",
         #"data_usage_response_ids_add",
         #"data_usage_response_ids_remove",
-        "member_ids_add",
-        "member_ids_remove",
+        #"member_ids_add",
+        #"member_ids_remove",
     })
     db_num_partner.sqlmodel_update(num_partner_data)
     
@@ -183,14 +187,14 @@ async def update_num_partner(
     #    ids_to_remove=num_partner.data_usage_response_ids_remove
     #)
 
-    update_relationship(
-        session=session, 
-        parent_obj=db_num_partner, 
-        relation_attr="members", 
-        model=User, 
-        ids_to_add=num_partner.member_ids_add, 
-        ids_to_remove=num_partner.member_ids_remove
-    )
+    #update_relationship(
+    #    session=session, 
+    #    parent_obj=db_num_partner, 
+    #    relation_attr="members", 
+    #    model=User, 
+    #    ids_to_add=num_partner.member_ids_add, 
+    #    ids_to_remove=num_partner.member_ids_remove
+    #)
 
     session.commit()
     session.refresh(db_num_partner)
@@ -235,6 +239,110 @@ async def create_data_integration_centers(
     session.refresh(db_dic)
 
     return db_dic
+
+@router.get("/data-integration-centers/availabilities/aggregated", response_model=list[DICAvailabilityTimeMetrics], tags=["dashboard"])
+async def get_dic_availabilities_aggregated(
+    *, 
+    session: Session = Depends(get_db_session),
+    year: int | None = Query(None),
+    month: int | None = Query(None),
+    start_date: datetime.date | None = Query(None),
+    end_date: datetime.date | None = Query(None)
+):
+    if not year:
+        level = "year"
+    elif year and not month:
+        level = "month"
+    else:
+        level = "day"
+    date_col = col(DICAvailability.date)
+    year_col = func.extract("year", date_col).label("year")
+    month_col = func.extract("month", date_col).label("month")
+    day_col = func.extract("day", date_col).label("day")
+
+    group_cols = [DICAvailability.data_integration_center_id, year_col]
+    if level in ("month", "day"):
+        group_cols.append(month_col)
+    if level == "day":
+        group_cols.append(day_col)
+
+    stmt = (
+        select(*[
+            *group_cols, 
+            func.sum(case((DICAvailability.available == True, 1), else_=0)).label("uptime"),
+            func.count(col(DICAvailability.id)).label("total")
+        ])
+        .group_by(*group_cols)
+    )
+
+    if year is not None:
+        stmt = stmt.where(year_col == year)
+    if month is not None:
+        stmt = stmt.where(month_col == month)
+
+    if start_date:
+        stmt = stmt.where(date_col >= start_date)
+    if end_date:
+        stmt = stmt.where(date_col <= end_date)
+
+    rows = session.exec(stmt).all()
+    logger.error(rows)
+
+    time_buckets: dict[tuple[int, int | None, int | None], dict[int, float]] = {}
+    
+    for row in rows:
+        y = int(row.year)
+        m = int(row.month) if level in ("month", "day") else None
+        d = int (row.day) if level == "day" else None
+        key = (y, m, d)
+
+        dic_id = int(row.data_integration_center_id)
+
+        percent = float(row.uptime / row.total)
+        if key not in time_buckets:
+            time_buckets[key] = {}
+        
+        time_buckets[key][dic_id] = percent
+    
+    return [
+        DICAvailabilityTimeMetrics(
+            year=y,
+            month=m,
+            day=d,
+            data_integration_centers=[
+                DICAvailabilityMetric(
+                    data_integration_center_id=data_integration_center_id,
+                    percent=percent
+                ) for data_integration_center_id, percent in sorted(metrics.items())
+            ]
+        ) for (y, m, d), metrics in sorted(time_buckets.items())
+    ]
+    return []
+
+@router.post("/data-integration-centers/availabilities", response_model=DICAvailabilityPublic)
+async def create_dic_availability(*, session: Session = Depends(get_db_session), availability: DICAvailabilityCreate):
+    db_availability = session.exec(
+        select(DICAvailability)
+        .where(DICAvailability.date == availability.date)
+        .where(DICAvailability.data_integration_center_id == availability.data_integration_center_id)
+    ).first()
+    if db_availability:
+        raise HTTPException(409, "Availability already exists for this DIC and date")
+    
+    db_dic = session.get(DataIntegrationCenter, availability.data_integration_center_id)
+
+    if not db_dic:
+        raise HTTPException(404, "Data integration center not found")
+    
+    db_availability = DICAvailability.model_validate(availability)
+    
+    session.add(db_availability)
+    session.commit()
+    session.refresh(db_availability)
+    
+    return db_availability
+
+
 
 @router.get("/consortium", response_model=ConsortiumPublic)
 async def get_consortium_by_name(
