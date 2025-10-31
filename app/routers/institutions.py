@@ -317,7 +317,6 @@ async def get_dic_availabilities_aggregated(
             ]
         ) for (y, m, d), metrics in sorted(time_buckets.items())
     ]
-    return []
 
 @router.post("/data-integration-centers/availabilities", response_model=DICAvailabilityPublic)
 async def create_dic_availability(*, session: Session = Depends(get_db_session), availability: DICAvailabilityCreate):

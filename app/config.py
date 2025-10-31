@@ -12,6 +12,9 @@ tags_metadata = [
         "name": "domains",
     },
     {
+        "name": "governance",
+    },
+    {
         "name": "network-analysis",
     },
     {

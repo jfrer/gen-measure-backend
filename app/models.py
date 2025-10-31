@@ -699,20 +699,58 @@ class MediaResonanceBase(SQLModel):
 class MediaResonance(MediaResonanceBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
+class GovernanceUpdateIncidentLink(SQLModel, table=True):
+    incident_id: int | None = Field(default=None, foreign_key="governanceincident.id", primary_key=True)
+    update_id: int | None = Field(default=None, foreign_key="governanceupdate.id", primary_key=True)
+
 class GovernanceUpdateBase(SQLModel):
     timestamp_utc: datetime.datetime
+    title: str
     description: str
-    incident_id: int | None = Field(default=None, foreign_key="governanceincident.id")
 
 class GovernanceUpdate(GovernanceUpdateBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
 
+    incidents: list["GovernanceIncident"] = Relationship(back_populates="reacting_governance_updates", link_model=GovernanceUpdateIncidentLink)
+
+    __table_args__ = (
+        UniqueConstraint("timestamp_utc", "title", name="uq_timestamp_title"),
+    )
+
+class GovernanceUpdateCreate(GovernanceUpdateBase):
+    pass
+
+class GovernanceUpdateCreateWithIncidentLinks(GovernanceUpdateCreate):
+    incident_ids: list[int]
+
+class GovernanceUpdatePublic(GovernanceUpdateBase):
+    id: int
+
+class GovernanceUpdatePublicWithIncidents(GovernanceUpdatePublic):
+    incidents: list["GovernanceIncidentPublic"] = []
+
 class GovernanceIncidentBase(SQLModel):
     timestamp_utc: datetime.datetime
+    title: str
     description: str
 
 class GovernanceIncident(GovernanceIncidentBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
+
+    reacting_governance_updates: list["GovernanceUpdate"] = Relationship(back_populates="incidents", link_model=GovernanceUpdateIncidentLink)
+
+    __table_args__ = (
+        UniqueConstraint("timestamp_utc", "title", name="uq_timestamp_title"),
+    )
+
+class GovernanceIncidentCreate(GovernanceIncidentBase):
+    pass
+
+class GovernanceIncidentPublic(GovernanceIncidentBase):
+    id: int
+
+class GovernanceIncidentPublicWithUpdates(GovernanceIncidentPublic):
+    reacting_governance_updates: list["GovernanceUpdatePublic"] = []
 
 class DICAvailabilityBase(SQLModel):
     date: datetime.date
