@@ -6,7 +6,7 @@ from sqlmodel import SQLModel, Session, and_, col, exists, func, not_, or_, sele
 from sqlalchemy.orm import aliased
 
 from app.schemas import DomainQueryParams, DomainQueryParamsTopicEndpoints, JoinFuncParams, YearQueryParams
-from app.models import Author, Domain, DomainPublicWithCountFullHierarchy, Publication, PublicationAuthorLink, PublicationTopicLink, Subfield, SubfieldPublicWithCountFullHierarchy, Topic, TopicField, TopicFieldPublicWithCountFullHierarchy, TopicPublicWithCount
+from app.models import Author, Domain, DomainPublicWithCountFullHierarchy, Publication, PublicationAuthorLink, PublicationTopicLink, Subfield, SubfieldPublicWithCountFullHierarchy, SupportRequest, SupportRequestStatus, Topic, TopicField, TopicFieldPublicWithCountFullHierarchy, TopicPublicWithCount
 
 
 def get_publication_year_filter(params: YearQueryParams) -> ColumnElement[bool]:
@@ -264,3 +264,50 @@ def update_relationship(
             raise HTTPException(status_code=404, detail=f"{model.__name__} with id {obj_id} not found")
         if db_obj in relation_list:
             relation_list.remove(db_obj)
+
+
+def filter_by_latest_status_is_closing(
+    statement,
+    is_closing: bool | None,
+):
+    """Optionally filter SupportRequests based on their latest status' is_closing flag.
+
+    If is_closing is None, the statement is returned unchanged.
+    If False, SupportRequests with no statuses are also included.
+    """
+
+    if is_closing is None:
+        return statement  # No filtering
+
+    latest_status_subq = (
+        select(
+            col(SupportRequestStatus.support_request_id).label("support_request_id"),
+            func.max(col(SupportRequestStatus.timestamp_utc)).label("latest_ts"),
+        )
+        .group_by(col(SupportRequestStatus.support_request_id))
+        .subquery()
+    )
+
+    latest_status_alias = (
+        select(SupportRequestStatus)
+        .join(
+            latest_status_subq,
+            (col(SupportRequestStatus.support_request_id) == latest_status_subq.c.support_request_id)
+            & (col(SupportRequestStatus.timestamp_utc) == latest_status_subq.c.latest_ts),
+        )
+        .subquery()
+    )
+
+    # LEFT JOIN → include requests with no statuses
+    statement = (
+        statement.outerjoin(latest_status_alias, col(SupportRequest.id) == latest_status_alias.c.support_request_id)
+        .where(
+            or_(
+                latest_status_alias.c.is_closing == is_closing,
+                # If filtering for is_closing=False, include requests with no statuses
+                latest_status_alias.c.is_closing.is_(None) if not is_closing else False,
+            )
+        )
+    )
+
+    return statement

@@ -17,4 +17,7 @@ def get_db_session():
         yield session
 
 def create_db_and_tables():
+    #models.SupportRequest.__table__.drop(engine)
+    #models.SupportRequestStatus.__table__.drop(engine)
+    #models.SupportRequestFeedback.__table__.drop(engine)
     SQLModel.metadata.create_all(engine)

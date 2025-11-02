@@ -344,6 +344,7 @@ class ProjectMembershipPublic(ProjectMembershipBase):
     pass
 
 class SupportRequestBase(SQLModel):
+    external_id: str = Field(unique=True, index=True)
     timestamp_utc: datetime.datetime
     tags: list[str] = Field(sa_column=Column(JSON))
 
@@ -353,19 +354,31 @@ class SupportRequest(SupportRequestBase, table=True):
     statuses: list["SupportRequestStatus"] = Relationship(back_populates="support_request")
     feedback: "SupportRequestFeedback" = Relationship(back_populates="support_request", sa_relationship_kwargs={'uselist': False})
 
+class SupportRequestCreate(SupportRequestBase):
+    pass
+
+class SupportRequestPublic(SupportRequestBase):
+    id: int
+
 class SupportRequestStatusBase(SQLModel):
     timestamp_utc: datetime.datetime
     status: str
     is_closing: bool 
-    support_request_id: int | None = Field(default=None, foreign_key="supportrequest.id")
+    support_request_id: int = Field(default=None, foreign_key="supportrequest.id", nullable=False)
 
 class SupportRequestStatus(SupportRequestStatusBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
     
     support_request: "SupportRequest" = Relationship(back_populates="statuses")
 
+class SupportRequestStatusCreate(SupportRequestStatusBase):
+    pass
+
+class SupportRequestStatusPublic(SupportRequestStatusBase):
+    id: int
+
 class SupportRequestFeedbackBase(SQLModel):
-    support_request_id: int | None = Field(default=None, foreign_key="supportrequest.id")
+    support_request_id: int = Field(default=None, foreign_key="supportrequest.id", nullable=False)
     rating: int = Field(sa_column_args=(CheckConstraint("rating>0"), CheckConstraint("rating<=5")))
 
 class SupportRequestFeedback(SupportRequestFeedbackBase, table=True):
@@ -373,9 +386,15 @@ class SupportRequestFeedback(SupportRequestFeedbackBase, table=True):
 
     support_request: "SupportRequest" = Relationship(back_populates="feedback")
 
+class SupportRequestFeedbackCreate(SupportRequestFeedbackBase):
+    pass
+
+class SupportRequestFeedbackPublic(SupportRequestFeedbackBase):
+    id: int
+
 class DataUsageRequestBase(SQLModel):
     external_request_id: str = Field(index=True, unique=True, min_length=1)
-    applicant_id: int = Field(default=None, foreign_key="user.id")
+    applicant_id: int = Field(default=None, foreign_key="user.id", nullable=False)
     project_id: int | None = Field(default=None, foreign_key="project.id")
 
 class DataUsageRequest(DataUsageRequestBase, table=True):
@@ -395,7 +414,7 @@ class DataUsageRequestPublicWithStatuses(DataUsageRequestPublic):
     statuses: list["DataUsageReqeuestStatusPublicWithResponses"] = []
 
 class DataUsageRequestStatusBase(SQLModel):
-    request_id: int = Field(default=None, foreign_key="datausagerequest.id")
+    request_id: int = Field(default=None, foreign_key="datausagerequest.id", nullable=False)
     timestamp_utc: datetime.datetime
     type: DataUsageRequestType = Field(sa_column=Column(Enum(DataUsageRequestType, values_callable=get_enum_values)))
 
@@ -423,7 +442,7 @@ class DataUsageResponseBase(SQLModel):
     approved: bool
     data_integration_center_id: int | None = Field(default=None, foreign_key="dataintegrationcenter.id")
     #num_partner_id: int | None = Field(default=None, foreign_key="numpartner.id")
-    request_status_id: int = Field(default=None, foreign_key="datausagerequeststatus.id")
+    request_status_id: int = Field(default=None, foreign_key="datausagerequeststatus.id", nullable=False)
 
 class DataUsageResponse(DataUsageResponseBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -445,7 +464,7 @@ class DataUsageResponsePublic(DataUsageResponseBase):
 class DataDepositRequestBase(SQLModel):
     timestamp_utc: datetime.datetime #unique constraint depositor and timestamp
     project_id: int | None = Field(default=None, foreign_key="project.id")
-    depositor_id: int = Field(default=None, foreign_key="user.id")
+    depositor_id: int = Field(default=None, foreign_key="user.id", nullable=False)
 
 class DataDepositRequest(DataDepositRequestBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -467,7 +486,7 @@ class DataDepositRequestPublic(DataDepositRequestBase):
 
 class DataDepositResponseBase(SQLModel):
     timestamp_utc: datetime.datetime
-    deposit_request_id: int | None = Field(default=None, foreign_key="datadepositrequest.id")
+    deposit_request_id: int = Field(default=None, foreign_key="datadepositrequest.id", nullable=False)
     approved: bool
 
 class DataDepositResponse(DataDepositResponseBase, table=True):
@@ -615,7 +634,7 @@ class UserPublic(UserBase):
 
 class UserLoginLogBase(SQLModel):
     date: datetime.date = Field()
-    user_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    user_id: int = Field(default=None, foreign_key="user.id", index=True, nullable=False)
 
 class UserLoginLog(UserLoginLogBase, table=True):
     id: int | None = Field(default=None, primary_key=True)
@@ -754,7 +773,7 @@ class GovernanceIncidentPublicWithUpdates(GovernanceIncidentPublic):
 
 class DICAvailabilityBase(SQLModel):
     date: datetime.date
-    data_integration_center_id: int = Field(foreign_key="dataintegrationcenter.id")
+    data_integration_center_id: int = Field(foreign_key="dataintegrationcenter.id", nullable=False)
     available: bool
 
 class DICAvailability(DICAvailabilityBase, table=True):
