@@ -228,7 +228,7 @@ def nest_data_usage_request_metrics(results, level: str):
 
     # Flatten nested dicts → lists
     output = []
-    for key, entry in data.items():
+    for _, entry in data.items():
         entry["request_types"] = [
             {
                 "type": rt_type,

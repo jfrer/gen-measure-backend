@@ -84,13 +84,18 @@ async def get_data_usage_requests_stats(
         level = "month"
     else:
         level = "day"
+
+    date_col = col(DataUsageResponse.timestamp_utc)
+    year_col = func.extract("year", date_col).label("year")
+    month_col = func.extract("month", date_col).label("month")
+    day_col = func.extract("day", date_col).label("day")
    
     #select
     stmt = (
         select(*[
-            func.extract("year", col(DataUsageResponse.timestamp_utc)).label("year"),
-            func.extract("month", col(DataUsageResponse.timestamp_utc)).label("month"),
-            func.extract("day", col(DataUsageResponse.timestamp_utc)).label("day"),
+            year_col,
+            month_col,
+            day_col,
             col(DataUsageRequestStatus.type).label("request_type"),
             col(DataUsageResponse.data_integration_center_id).label("data_integration_center_id"),
             func.avg(func.julianday(DataUsageResponse.timestamp_utc) - func.julianday(DataUsageRequestStatus.timestamp_utc)).label("avg_response_days"),
@@ -105,9 +110,9 @@ async def get_data_usage_requests_stats(
     
     #filter
     if year:
-        stmt = stmt.where(func.extract("year", col(DataUsageResponse.timestamp_utc)) == year)
+        stmt = stmt.where(year_col == year)
     if month:
-        stmt = stmt.where(func.extract("month", col(DataUsageResponse.timestamp_utc)) == month)
+        stmt = stmt.where(month_col == month)
     if request_type:
         stmt = stmt.where(DataUsageRequestStatus.type == request_type)
     if data_integration_center_id:
@@ -119,20 +124,25 @@ async def get_data_usage_requests_stats(
 
     #grouping
     group_fields = [DataUsageRequestStatus.type, DataUsageResponse.data_integration_center_id]
+    order_cols = []
     if level == "year":
-        group_fields.append(func.extract("year", col(DataUsageResponse.timestamp_utc)))
+        group_fields.append(year_col)
+        order_cols.append(year_col)
     elif level == "month":
         group_fields.extend([
-            func.extract("year", col(DataUsageResponse.timestamp_utc)),
-            func.extract("month", col(DataUsageResponse.timestamp_utc))
+            year_col,
+            month_col
         ])
+        order_cols.append(month_col)
     else:
         group_fields.extend([
-            func.extract("year", col(DataUsageResponse.timestamp_utc)),
-            func.extract("month", col(DataUsageResponse.timestamp_utc)),
-            func.extract("day", col(DataUsageResponse.timestamp_utc))
+            year_col,
+            month_col,
+            day_col
         ])
+        order_cols.append(day_col)
     stmt = stmt.group_by(*group_fields)
+    stmt = stmt.order_by(*order_cols)
 
     results = session.exec(stmt).all()
 
