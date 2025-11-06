@@ -1,4 +1,3 @@
-
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, and_, col, func, select
@@ -94,6 +93,7 @@ async def get_publications_citations_count(
 
     year_filter = get_publication_year_filter(year_query_published)
     stmt = stmt.where(year_filter)
+    stmt = stmt.group_by(col(Publication.id))
     
     result = session.exec(stmt).all()
     total = sum(list(result)) if result else 0 #type: ignore
