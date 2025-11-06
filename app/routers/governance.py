@@ -22,9 +22,9 @@ async def get_governance_updates(
     stmt = select(GovernanceUpdate)
 
     if start_date:
-        stmt = stmt.where(GovernanceIncident.timestamp_utc >= start_date)
+        stmt = stmt.where(GovernanceUpdate.timestamp_utc >= start_date)
     if end_date:
-        stmt = stmt.where(GovernanceIncident.timestamp_utc <= end_date)
+        stmt = stmt.where(GovernanceUpdate.timestamp_utc <= end_date)
 
     return session.exec(stmt).all()
 
