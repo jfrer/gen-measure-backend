@@ -2,7 +2,7 @@ import datetime
 import logging
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlmodel import Session, case, col, func, select
+from sqlmodel import Session, case, col, func, select, true
 
 from app.database import get_db_session
 from app.enums import DataUsageRequestType
@@ -155,6 +155,7 @@ async def get_data_request_counts(
     year: int | None = Query(None),
     month: int | None = Query(None),
     request_type: DataUsageRequestType = Query(default=DataUsageRequestType.FEASABILITY),
+    approved: bool | None = Query(default=None),
     start_date: datetime.datetime | None = Query(None),
     end_date: datetime.datetime | None = Query(None),
 ):
@@ -184,6 +185,13 @@ async def get_data_request_counts(
         .join(DataUsageRequestStatus, DataUsageRequestStatus.request_id == DataUsageRequest.id)
         .group_by(*group_cols)
     )
+    if approved is not None:
+        stmt = stmt.outerjoin(DataUsageResponse, DataUsageResponse.request_status_id == DataUsageRequestStatus.id)
+        approved_counts = func.count(func.distinct(case((DataUsageResponse.approved == True, DataUsageResponse.id), else_=None)))
+        if approved:
+            stmt = stmt.having(approved_counts > 0)
+        else:
+            stmt = stmt.having(approved_counts == 0)
 
     if year is not None:
         stmt = stmt.where(year_col == year)
@@ -205,6 +213,24 @@ async def get_data_request_counts(
             count=row.count
         ) for row in rows
     ]
+
+@requests_router.get("/responses", response_model=list[DataUsageResponsePublic])
+async def get_data_usage_responses(
+    *, 
+    session: Session = Depends(get_db_session), 
+    pagination: Annotated[PaginationParams, Depends()],
+    start_date: datetime.date | None = Query(None),
+    end_date: datetime.date | None = Query(None),
+):
+    stmt = select(DataUsageResponse).offset(pagination.offset).limit(pagination.limit)
+
+    if start_date:
+        stmt = stmt.where(DataUsageResponse.timestamp_utc >= start_date)
+    if end_date:
+        stmt = stmt.where(DataUsageResponse.timestamp_utc <= end_date)
+    
+    db_responses = session.exec(stmt).all()
+    return db_responses
 
 
 @requests_router.get("/{id}", response_model=DataUsageRequestPublicWithStatuses)
