@@ -236,8 +236,8 @@ async def get_request_stats(
                     requests_opened=int(requests_opened),
                     requests_closed=int(requests_closed),
                     requests_open=int(requests_open),
-                    avg_closing_time_days=round(avg_closing_days, 3),
-                    avg_first_response_time_days=round(avg_first_response_days, 3),
+                    avg_closing_time_days=round(avg_closing_days, 3) if requests_closed > 0 else None,
+                    avg_first_response_time_days=round(avg_first_response_days, 3), #TODO get first reponses count
                     avg_rating=round(avg_rating, 3) if avg_rating > 0 else None,
                 )
             )

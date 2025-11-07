@@ -85,8 +85,8 @@ class SupportRequestMetrics(BaseModel):
     requests_opened: int = Field(description="Number of requests that were newly opened in that time bucket")
     requests_closed: int = Field(description="Number of requests that were newly closed in that time bucket")
     requests_open: int = Field(description="Total number of open requests at the end of the timeframe of the bucket")
-    avg_closing_time_days: float = Field(description="Average time in days to close a request in that time bucket")
-    avg_first_response_time_days: float = Field(description="Average time for first response to a request in that time bucket")
+    avg_closing_time_days: float | None = Field(description="Average time in days to close a request in that time bucket")
+    avg_first_response_time_days: float | None = Field(description="Average time for first response to a request in that time bucket")
     avg_rating: float | None = Field(description="Average rating (1-5) for requests closed in that time bucket")
 
 class SupportRequestTimeMetrics(TimeMetrics):
