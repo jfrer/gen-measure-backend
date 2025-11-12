@@ -1,4 +1,5 @@
 import datetime
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, not_
 from sqlmodel import Session, col, func, select, true
@@ -8,6 +9,8 @@ from app.models import SupportRequest, SupportRequestCreate, SupportRequestFeedb
 from app.schemas import SupportRequestMetrics, SupportRequestTimeMetrics
 from app.services.helper import filter_by_latest_status_is_closing
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/support-requests",
@@ -236,8 +239,8 @@ async def get_request_stats(
                     requests_opened=int(requests_opened),
                     requests_closed=int(requests_closed),
                     requests_open=int(requests_open),
-                    avg_closing_time_days=round(avg_closing_days, 3) if requests_closed > 0 else None,
-                    avg_first_response_time_days=round(avg_first_response_days, 3), #TODO get first reponses count
+                    avg_closing_time_days=round(avg_closing_days, 3) if closing_avg_row is not None else None,
+                    avg_first_response_time_days=round(avg_first_response_days, 3) if first_resp_row is not None else None,
                     avg_rating=round(avg_rating, 3) if avg_rating > 0 else None,
                 )
             )
