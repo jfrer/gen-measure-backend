@@ -60,7 +60,7 @@ async def get_user_request_counts(
     end_date: datetime.date | None = Query(None)
     
 ):
-    # Determine bucket granularity
+    # --- Determine bucket granularity ---
     if not year:
         level = "year"
     elif not month:
@@ -68,7 +68,7 @@ async def get_user_request_counts(
     else:
         level = "day"
 
-    # Get earliest feasibility timestamp for each request
+    # --- Get earliest feasibility timestamp for each request ---
     feas_start = (
         select(
             DataUsageRequestStatus.request_id,
@@ -81,7 +81,7 @@ async def get_user_request_counts(
         .subquery()
     )
 
-    # Apply time filters
+    # --- Apply only global time filters (not drilldown filters) ---
     stmt = select(*[
         feas_start.c.applicant_id,
         feas_start.c.start_time,
@@ -89,11 +89,6 @@ async def get_user_request_counts(
         func.extract("month", feas_start.c.start_time).label("month"),
         func.extract("day", feas_start.c.start_time).label("day"),
     ])
-
-    if year:
-        stmt = stmt.where(func.extract("year", feas_start.c.start_time) == year)
-    if month:
-        stmt = stmt.where(func.extract("month", feas_start.c.start_time) == month)
 
     if start_date:
         stmt = stmt.where(feas_start.c.start_time >= start_date)
@@ -113,11 +108,10 @@ async def get_user_request_counts(
         )
 
     stmt = stmt.order_by(feas_start.c.applicant_id, feas_start.c.start_time)
-
     rows = session.exec(stmt).all()
     # rows = (applicant_id, start_time, year, month, day)
 
-    # Compute cumulative request count per user
+    # --- Compute lifetime counts ---
     cumulative_counts: dict[int, int] = {}
     buckets: dict[tuple[int, int | None, int | None], dict[int, int]] = {}
 
@@ -127,7 +121,6 @@ async def get_user_request_counts(
         d = int(d) if level == "day" else None
         key = (y, m, d)
 
-        # increase lifetime count
         cumulative_counts[applicant_id] = cumulative_counts.get(applicant_id, 0) + 1
         lifetime_count = cumulative_counts[applicant_id]
 
@@ -136,7 +129,17 @@ async def get_user_request_counts(
 
         buckets[key][lifetime_count] = buckets[key].get(lifetime_count, 0) + 1
 
-    # Convert to response format
+    # --- Filter buckets by drilldown selection ---
+    filtered_buckets = {
+        (y, m, d): hist
+        for (y, m, d), hist in buckets.items()
+        if (
+            (not year or y == year) and
+            (not month or m == month)
+        )
+    }
+
+    # --- Convert to response format ---
     data = [
         ReturningUserTimeMetrics(
             year=y,
@@ -147,10 +150,11 @@ async def get_user_request_counts(
                 for req_count, user_count in sorted(hist.items())
             ],
         )
-        for (y, m, d), hist in sorted(buckets.items())
+        for (y, m, d), hist in sorted(filtered_buckets.items())
     ]
 
     return ReturningUsersMetricsResponse(data=data)
+
 
 @router.get("/external-id/{external_id}", response_model=UserPublic)
 async def get_user_by_external_id(
