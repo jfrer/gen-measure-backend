@@ -31,12 +31,6 @@ If you need to install additional dependencies, add them via `pip freeze > requi
 
 ## Additional Documentation
 
-An Entity-Relationship-Model (ERM) can be generated using `erm_generator.py`.
-The current ERM is avaivable under `docs/erm.pdf` or `/docs/erm.png`.
+An Entity-Relationship-Model (ERM) can be generated using `python docs/erm_generator.py`.
+The current ERM is available under `docs/erm.pdf` or `/docs/erm.png`.
 
-## Roadmap
-
-* Add additional data sources
-* Add additional data types
-* Process data, provide KPIs
-* Add API using FastAPI
