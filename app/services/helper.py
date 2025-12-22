@@ -1,8 +1,8 @@
 from collections import defaultdict
 from typing import Any, Literal
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, Select
-from sqlmodel import SQLModel, Session, and_, col, exists, func, not_, or_, select
+from sqlalchemy import ColumnElement
+from sqlmodel import Session, and_, col, exists, func, not_, or_, select
 from sqlalchemy.orm import aliased
 
 from app.schemas import DomainQueryParams, DomainQueryParamsTopicEndpoints, JoinFuncParams, YearQueryParams

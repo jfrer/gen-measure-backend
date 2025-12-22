@@ -17,9 +17,5 @@ def get_db_session():
         yield session
 
 def create_db_and_tables():
-    #models.GovernanceUpdate.__table__.drop(engine)
-    #models.GovernanceUpdateIncidentLink.__table__.drop(engine)
-    #models.SupportRequest.__table__.drop(engine)
-    #models.SupportRequestStatus.__table__.drop(engine)
-    #models.SupportRequestFeedback.__table__.drop(engine)
+    #models.GovernanceUpdate.__table__.drop(engine) # deletes the table
     SQLModel.metadata.create_all(engine)

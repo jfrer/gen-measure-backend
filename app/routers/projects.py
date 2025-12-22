@@ -1,9 +1,9 @@
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
-from sqlmodel import Session, delete, select
+from sqlmodel import Session, select
 
 from app.database import get_db_session
-from app.models import NUMPartner, Project, ProjectCreate, ProjectCreateWithNUMPartners, ProjectMembership, ProjectMembershipCreate, ProjectMembershipPublic, ProjectPublic, ProjectPublicFull, ProjectPublicWithNUMPartners, User, UserPublic
+from app.models import Project, ProjectCreate, ProjectMembership, ProjectMembershipCreate, ProjectMembershipPublic, ProjectPublic, ProjectPublicFull, User
 from app.schemas import PaginationParams
 
 

@@ -2,7 +2,7 @@ import calendar
 import datetime
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, not_
+from sqlalchemy import and_
 from sqlmodel import Session, col, func, select, true
 
 from app.database import get_db_session
